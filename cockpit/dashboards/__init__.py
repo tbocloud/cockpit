@@ -1,4 +1,4 @@
-"""The standard dashboards, one for each area of ERPNext, HRMS and the compliance apps."""
+"""The standard dashboards, one for each area of ERPNext, HRMS, Education and the compliance apps."""
 
 from cockpit.registry import dashboard
 
@@ -160,6 +160,14 @@ DASHBOARDS = [
 		["Performance"],
 		["Appraisal", "Goal"],
 		"Appraisals, goals and feedback",
+	),
+	_d(
+		"education",
+		"Education Command Center",
+		"education.education",
+		["Education"],
+		["Student", "Program Enrollment", "Student Group"],
+		"Students, admissions, classes, attendance and fees",
 	),
 	_d(
 		"gst",

@@ -1,10 +1,10 @@
 ### Cockpit
 
-One dashboard design for the workspaces of ERPNext, HRMS and the compliance apps (GST India, ZATCA, UAE VAT).
+One dashboard design for the workspaces of ERPNext, HRMS, Education and the compliance apps (GST India, ZATCA, UAE VAT).
 
 Install it and the dashboards are there: each stands at the top of its workspace. No workspace of another app is
 changed, and uninstalling leaves nothing behind. A dashboard comes only when its documents exist on the site, so a
-site without HRMS has no HR dashboards, and GST needs India Compliance.
+site without HRMS has no HR dashboards, one without Education has no school dashboard, and GST needs India Compliance.
 
 - The figures are added up in the database and follow the permissions of the reader.
 - A click on a figure opens exactly the records it counts.

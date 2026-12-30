@@ -131,8 +131,26 @@ class TestFigures(CockpitCase):
 		self.raw("Goal", status="In Progress", progress=40, end_date=before, employee=one, employee_name="_E")
 		self.raw("Appraisal", docstatus=1, end_date=today, final_score=4)
 
+	def fill_school(self):
+		today, before = nowdate(), add_days(nowdate(), -3)
+		one = self.raw("Student", student_name="_S", enabled=1)
+		self.raw("Student Applicant", application_status="Applied", application_date=today)
+		self.raw("Program Enrollment", docstatus=1, student=one, enrollment_date=today, program="_p")
+		self.raw("Student Group", student_group_name="_g", disabled=0)
+		self.raw(
+			"Course Schedule", schedule_date=today, student_group="_g", course="_c", from_time="10:00:00"
+		)
+		mark = {"docstatus": 1, "student": one, "student_name": "_S", "student_group": "_g"}
+		self.raw("Student Attendance", status="Absent", date=today, **mark)
+		self.raw("Student Attendance", status="Present", date=before, **mark)
+		self.raw("Assessment Plan", docstatus=1, assessment_name="_a", schedule_date=today)
+		fee = {"docstatus": 1, "posting_date": before, "due_date": before, "outstanding_amount": 77}
+		self.raw("Sales Invoice", customer="_c", customer_name="C", student=one, **fee)
+
 	def test_every_figure_equals_the_list_it_opens(self):
 		self.fill()
+		if "education" in registry.dashboards():
+			self.fill_school()
 		seen, made_elsewhere = 0, {"pct", "score"}
 		for key in registry.for_reader():
 			out = api.get(key)
@@ -186,6 +204,51 @@ class TestFigures(CockpitCase):
 		self.raw("Sales Invoice", docstatus=2, posting_date=day, base_net_total=999)
 		after = api.get("finance")["trend"]["series"][0]["values"]
 		self.assertEqual([flt(a - b) for a, b in zip(after, before, strict=True)], [0] * 10 + [70, 0])
+
+	def test_a_class_without_a_register_is_shown_until_it_is_marked(self):
+		if "education" not in registry.dashboards():
+			self.skipTest("Education is not installed")
+
+		def missing():
+			return next(k for k in api.get("education")["kpis"] if k["label"] == "Attendance not marked")[
+				"value"
+			]
+
+		before, day = missing(), add_days(nowdate(), -1)
+		lesson = {"schedule_date": day, "from_time": "10:00:00"}
+		first = self.raw("Course Schedule", student_group="_g1", **lesson)
+		self.raw("Course Schedule", student_group="_g2", **lesson)
+		self.raw(
+			"Course Schedule", student_group="_g3", **{**lesson, "schedule_date": add_days(nowdate(), 1)}
+		)
+		self.assertEqual(missing(), before + 2)
+		mark = {"docstatus": 1, "status": "Present", "date": day}
+		self.raw("Student Attendance", course_schedule=first, student_group="_g1", **mark)
+		self.assertEqual(missing(), before + 1)
+		self.raw("Student Attendance", student_group="_g2", **mark)
+		self.assertEqual(missing(), before)
+
+	def test_fees_of_a_school_from_either_document(self):
+		if "education" not in registry.dashboards() or not frappe.db.exists("DocType", "Fees"):
+			self.skipTest("Education is not installed")
+
+		def late():
+			kpi = next(k for k in api.get("education")["kpis"] if k["label"] == "Fees overdue")
+			return kpi["route"]["doctype"], kpi["value"]
+
+		doctype, before = late()
+		bill = {
+			"docstatus": 1,
+			"student": "_s",
+			"due_date": add_days(nowdate(), -1),
+			"outstanding_amount": 50,
+		}
+		if doctype == "Sales Invoice":
+			self.raw("Sales Invoice", customer="_c", **bill)
+			self.assertEqual(late(), ("Sales Invoice", before + 50))
+			before = 0
+		self.raw("Fees", student_name="S", **bill)
+		self.assertEqual(late(), ("Fees", before + 50))
 
 	def test_gst_comes_from_the_lines_without_ineligible_bills(self):
 		def now():
