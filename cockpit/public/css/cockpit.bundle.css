@@ -1,0 +1,12 @@
+/* A font can only be declared on the page itself, not inside a block. */
+@font-face {
+	font-family: Orbitron;
+	src: url("/assets/cockpit/fonts/orbitron.woff2") format("woff2");
+	font-weight: 400 900;
+	font-display: swap;
+}
+
+/* Workspaces with a dashboard use the whole width of the page. */
+.layout-main:has(.cockpit-host) {
+	max-width: none !important;
+}
