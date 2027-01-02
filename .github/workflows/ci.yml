@@ -95,7 +95,12 @@ jobs:
           bench setup requirements --dev
           bench new-site --db-root-password root --admin-password admin test_site
           bench --site test_site install-app erpnext hrms cockpit
-          bench --site test_site execute hrms.tests.test_utils.before_tests # makes a company
+          year=$(date +%Y)
+          # makes a company, without the users that the tests of ERPNext and HRMS want
+          bench --site test_site execute frappe.desk.page.setup_wizard.setup_wizard.setup_complete --kwargs "{'args': {
+            'currency': 'INR', 'country': 'India', 'timezone': 'Asia/Kolkata', 'language': 'English',
+            'company_name': '_Test Company', 'company_abbr': '_TC', 'chart_of_accounts': 'Standard',
+            'fy_start_date': '$year-01-01', 'fy_end_date': '$year-12-31'}}"
           bench build
         env:
           CI: 'Yes'
