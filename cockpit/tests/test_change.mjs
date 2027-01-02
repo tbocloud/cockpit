@@ -25,6 +25,7 @@ test("no percentage of nothing, of a loss, or beyond sense", () => {
 
 test("the same, and nothing to compare", () => {
 	assert.deepEqual(said(7, 7, "up"), ["same", "", null, 0]);
+	assert.deepEqual(said(10000000.2, 10000000, "up"), ["same", "", null, 0]);
 	assert.equal(said(7, null, "up"), null);
 	assert.equal(said(null, 7, "up"), null);
 });

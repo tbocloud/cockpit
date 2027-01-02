@@ -59,6 +59,7 @@ shown. `cockpit/board.py` has all the pieces: `kpi, trend, series, donut, slices
 
 - Outstanding amounts are added up as they are stored, in the currency of the customer's or supplier's account.
 - The financial year is that of ERPNext. Without one, or when the companies differ, it is the calendar year.
+- A financial year that is longer or shorter than 12 months is compared as if it had 12.
 
 ### Installation
 

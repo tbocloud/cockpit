@@ -315,6 +315,7 @@ def uae_vat(b) -> dict:
 				came,
 				{"status": ["in", ["Received", "Needs Review", "Error"]]},
 				color=VIOLET,
+				now=True,
 			),
 		],
 		"trend": b.trend(

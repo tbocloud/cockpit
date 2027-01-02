@@ -24,6 +24,7 @@ def education(b, money=True) -> dict:
 				"Student Applicant",
 				{"application_status": "Applied"},
 				color=PINK,
+				now=True,
 			),
 			b.kpi(
 				_("Admissions"),
@@ -35,7 +36,7 @@ def education(b, money=True) -> dict:
 				date="enrollment_date",
 				good="up",
 			),
-			b.kpi(_("Batches and groups"), "box", "Student Group", {"disabled": 0}, color=VIOLET),
+			b.kpi(_("Batches and groups"), "box", "Student Group", {"disabled": 0}, color=VIOLET, now=True),
 			b.kpi(_("Classes today"), "cal", "Course Schedule", {"schedule_date": b.today}, color=TEAL),
 			_presence(b, week),
 			b.kpi(

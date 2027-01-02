@@ -76,8 +76,9 @@ class Board:
 		self.choice = period if period in PERIODS else "year"
 		self.compare = compare if compare in COMPARE else "year"
 		self.follows = False  # whether anything on this dashboard follows the chosen period
-		whose = [c.name for c in self.companies if c.name != ALL] if company == ALL else [company]
-		self.dates = span(self.choice, getdate(self.today), year_start(self.today, filter(None, whose)))
+		# the financial year is no secret: who may not read the companies has the same one as the colleagues
+		whose = [company] if company and company != ALL else _every_company()
+		self.dates = span(self.choice, getdate(self.today), year_start(self.today, whose))
 		self.before = earlier(self.choice, self.compare, *self.dates)
 
 	@property
@@ -221,7 +222,8 @@ class Board:
 		if date and compare:
 			then = {**rest, date: between(*self.before)}
 			out.update(compared=True, good=good, before=None)
-			if self.total(doctype, then):  # without a document there is nothing to compare with
+			# without a document there is nothing to compare with, nor after a financial year of over 12 months
+			if self.before[1] < self.dates[0] and self.total(doctype, then):
 				out["before"] = value_of(then[date]) if value_of else self.total(doctype, then, field, agg)
 		if spark:
 			rest = {k: v for k, v in rest.items() if k != spark}
@@ -389,6 +391,12 @@ def day(value) -> str:
 def days_late(due, today) -> str:
 	late = (getdate(today) - getdate(due)).days if due else 0
 	return "" if late <= 0 else _("1 day late") if late == 1 else _("{0} days late").format(late)
+
+
+def _every_company() -> list:
+	if not frappe.db.exists("DocType", "Company"):
+		return []
+	return frappe.get_all("Company", filters={"is_group": 0}, pluck="name")
 
 
 def _warehouses(company) -> list:

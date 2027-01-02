@@ -19,7 +19,13 @@ def on_leave_today(b):
 
 def requests(b):
 	return b.kpi(
-		_("Leave requests"), "clock", "Leave Application", ASKED, color=PINK, note=_("waiting for an answer")
+		_("Leave requests"),
+		"clock",
+		"Leave Application",
+		ASKED,
+		color=PINK,
+		note=_("waiting for an answer"),
+		now=True,
 	)
 
 
@@ -353,7 +359,7 @@ def payroll(b) -> dict:
 				spark="start_date",
 				date="start_date",
 			),
-			b.kpi(_("Slips not submitted"), "clock", "Salary Slip", {"docstatus": 0}, color=AMBER),
+			b.kpi(_("Slips not submitted"), "clock", "Salary Slip", {"docstatus": 0}, color=AMBER, now=True),
 		],
 		"trend": b.trend(
 			_("Payroll cost · 12 months"),
@@ -415,6 +421,7 @@ def expense(b) -> dict:
 				claimed,
 				color=AMBER,
 				note=many(b, _("{0} claims"), "Expense Claim", waiting),
+				now=True,
 			),
 			b.kpi(
 				_("Approved"),
@@ -433,6 +440,7 @@ def expense(b) -> dict:
 				unpaid,
 				color=RED,
 				note=b.money(b.total("Expense Claim", unpaid, allowed)),
+				now=True,
 			),
 			b.kpi(
 				_("Advances not yet claimed"),
@@ -443,6 +451,7 @@ def expense(b) -> dict:
 				note=_("{0} paid out").format(
 					b.money(b.total("Employee Advance", advances, "base_paid_amount"))
 				),
+				now=True,
 			),
 		],
 		"trend": b.trend(
@@ -563,6 +572,7 @@ def performance(b) -> dict:
 				going,
 				color=VIOLET,
 				note=many(b, _("{0} completed"), "Goal", {"status": "Completed"}),
+				now=True,
 			),
 			b.kpi(
 				_("Average progress"),
@@ -576,7 +586,12 @@ def performance(b) -> dict:
 				note=_("goals in progress"),
 			),
 			b.kpi(
-				_("Goals past their date"), "alert", "Goal", {**going, "end_date": ["<", b.today]}, color=RED
+				_("Goals past their date"),
+				"alert",
+				"Goal",
+				{**going, "end_date": ["<", b.today]},
+				color=RED,
+				now=True,
 			),
 			b.kpi(
 				_("Appraisals"),

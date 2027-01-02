@@ -103,7 +103,8 @@ are there because the first days of a period say little.**)**
   companies" it is used only when all share it; otherwise the calendar year. Quarters are blocks of three months
   from its first day.
 - Compare with the **same days last year** (default) or the **period before**. Day 1-15 of March stands against day
-  1-15. A day the other month does not have becomes its last day. A whole period stands against the whole one.
+  1-15. A day the other month does not have becomes its last day. Whole months stand against whole months, also when
+  today happens to be the last day.
 - The dates compared are always written out below the title.
 - The first choice of a dashboard is the financial year; people, leave and expense dashboards start with it too. The
   reader's own choice is kept in the browser for all dashboards, as the company is.

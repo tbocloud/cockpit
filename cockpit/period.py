@@ -1,6 +1,6 @@
 """The dates of a period, and the earlier dates it is fairly compared with.
 
-A current period ends today and stands against as many days; a whole one stands against a whole one."""
+A current period ends today and stands against the same days; whole months stand against whole months."""
 
 import frappe
 from frappe.utils import add_days, add_months, get_first_day, getdate
@@ -28,8 +28,10 @@ def earlier(period, compare, start, end) -> tuple:
 	length = MONTHS[period.removeprefix("last_")]
 	back = 12 if compare == "year" else length
 	first = add_months(start, -back)
-	if period.startswith("last_"):
-		return getdate(first), getdate(add_days(add_months(first, length), -1))
+	for months in range(1, length + 1):
+		# 30 June stands for the end of a quarter, not for day 30
+		if add_days(add_months(start, months), -1) == end:
+			return getdate(first), getdate(add_days(add_months(first, months), -1))
 	return getdate(first), getdate(add_months(end, -back))
 
 

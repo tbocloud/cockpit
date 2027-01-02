@@ -221,7 +221,7 @@ class Dashboard {
 		const d = this.data;
 		this.routes = [];
 		this.trends = [];
-		if (!quiet || !this.$(".hd")) this.shell();
+		if (!this.$(".hd")) this.shell(); // once: a new one would take the focus from the selector
 		this.$(".ttl").textContent = d.title;
 		this.$(".sub").textContent = d.subtitle || "";
 		this.$(".link").innerHTML = d.link ? `<span ${this.to(d.link, "va")}>${esc(d.link.label)} →</span>` : "";

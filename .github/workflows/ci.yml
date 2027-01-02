@@ -95,6 +95,7 @@ jobs:
           bench setup requirements --dev
           bench new-site --db-root-password root --admin-password admin test_site
           bench --site test_site install-app erpnext hrms cockpit
+          bench --site test_site execute hrms.tests.test_utils.before_tests # makes a company
           bench build
         env:
           CI: 'Yes'

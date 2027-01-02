@@ -235,6 +235,7 @@ def finance(b) -> dict:
 				{"docstatus": 0},
 				color=PINK,
 				note=many(b, _("{0} supplier bills"), "Purchase Invoice", {"docstatus": 0}),
+				now=True,
 			),
 		],
 		"trend": b.trend(
@@ -328,7 +329,9 @@ def cash(b) -> dict:
 				date="posting_date",
 				good="up",
 			),
-			b.kpi(_("Payments not submitted"), "clock", "Payment Entry", {"docstatus": 0}, color=AMBER),
+			b.kpi(
+				_("Payments not submitted"), "clock", "Payment Entry", {"docstatus": 0}, color=AMBER, now=True
+			),
 			b.kpi(_("Payments recorded"), "doc", "Payment Entry", both, color=VIOLET, date="posting_date"),
 		],
 		"trend": b.trend(
@@ -533,6 +536,7 @@ def crm(b) -> dict:
 				{"status": ["in", ["Lead", "Open"]]},
 				color=AMBER,
 				note=_("status Lead or Open"),
+				now=True,
 			),
 			b.kpi(
 				_("Reached a quote"),
@@ -617,7 +621,7 @@ def procurement(b) -> dict:
 				now=True,
 			),
 			b.kpi(_("Material requests open"), "bolt", "Material Request", waiting, color=BLUE, now=True),
-			b.kpi(_("Active suppliers"), "users", "Supplier", {"disabled": 0}, color=GREEN),
+			b.kpi(_("Active suppliers"), "users", "Supplier", {"disabled": 0}, color=GREEN, now=True),
 		],
 		"trend": b.trend(
 			_("Purchase orders and supplier bills · 12 months"),
@@ -678,6 +682,7 @@ def stock(b) -> dict:
 				{"disabled": 0},
 				color=VIOLET,
 				note=many(b, _("{0} stock items"), "Item", {"disabled": 0, "is_stock_item": 1}),
+				now=True,
 			),
 			b.kpi(
 				_("Running short"),
@@ -899,9 +904,17 @@ def projects(b) -> dict:
 				color=GREEN,
 				fmt="pct",
 				note=_("of the open projects"),
+				now=True,
 			),
 			b.kpi(_("Open tasks"), "check", "Task", todo, color=VIOLET, now=True),
-			b.kpi(_("Overdue tasks"), "alert", "Task", {**todo, "exp_end_date": ["<", b.today]}, color=RED),
+			b.kpi(
+				_("Overdue tasks"),
+				"alert",
+				"Task",
+				{**todo, "exp_end_date": ["<", b.today]},
+				color=RED,
+				now=True,
+			),
 			b.kpi(
 				_("Hours logged"),
 				"clock",
@@ -987,7 +1000,14 @@ def support(b) -> dict:
 				{"status": ["in", ["Resolved", "Closed"]]},
 				color=GREEN,
 			),
-			b.kpi(_("High priority open"), "target", "Issue", {**waiting, "priority": "High"}, color=AMBER),
+			b.kpi(
+				_("High priority open"),
+				"target",
+				"Issue",
+				{**waiting, "priority": "High"},
+				color=AMBER,
+				now=True,
+			),
 		],
 		"trend": b.trend(
 			_("Issues opened · 12 months"),

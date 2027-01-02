@@ -260,6 +260,9 @@ class TestFigures(CockpitCase):
 		self.assertEqual(late(), ("Fees", before + 50))
 
 	def test_gst_comes_from_the_lines_without_ineligible_bills(self):
+		if "gst" not in registry.dashboards():
+			self.skipTest("India Compliance is not installed")
+
 		def now():
 			return {k["label"]: k["value"] for k in api.get("gst")["kpis"]}
 
@@ -369,6 +372,19 @@ class TestPeriods(CockpitCase):
 			self.raw("Quotation", docstatus=1, status=status, transaction_date=nowdate())
 		self.assertEqual(rate()["value"], 50)
 		self.assertNotIn("compared", rate())
+
+	def test_who_may_not_read_companies_has_the_same_year(self):
+		dates = Board(self.company).dates
+		frappe.set_user(NOBODY)
+		self.assertFalse(frappe.has_permission("Company", "read"))
+		self.assertEqual(Board().dates, dates)
+
+	def test_dates_that_overlap_are_not_compared(self):
+		board = Board(self.company, "month")
+		self.bill(add_days(nowdate(), -1), 5)
+		board.before = (add_days(board.dates[0], -40), board.dates[0])
+		self.bill(board.dates[0], 5)
+		self.assertIsNone(self.sales(board)["before"])
 
 	def test_every_tile_has_a_name_of_its_own(self):
 		for key in registry.for_reader():
