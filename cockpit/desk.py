@@ -16,8 +16,6 @@ def extend_bootinfo(bootinfo):
 		return
 	settings = frappe.get_cached_doc("Cockpit Settings")
 	bootinfo.cockpit = {
-		"accent": settings.accent or "",
-		"theme": (settings.theme or "Auto").lower(),
 		"refresh": max(settings.refresh_every or 60, 30),
 		"manager": "System Manager" in frappe.get_roles(),
 	}

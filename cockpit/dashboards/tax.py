@@ -280,22 +280,31 @@ def uae_vat(b) -> dict:
 		"UAE Incoming E-Invoice",
 		{"is_latest": 1},
 	)
-	year, tax = {**DONE, "posting_date": b.this_year}, "base_total_taxes_and_charges"
+	tax = "base_total_taxes_and_charges"
 
 	def kpi(label, icon, status, color):
 		return b.kpi(label, icon, sent, {**latest, "integration_status": ["in", status]}, color=color)
 
 	return {
 		"kpis": [
-			b.kpi(_("Output VAT this year"), "shield", "Sales Invoice", year, tax, spark="posting_date"),
 			b.kpi(
-				_("Input VAT this year"),
+				_("Output VAT"),
+				"shield",
+				"Sales Invoice",
+				DONE,
+				tax,
+				spark="posting_date",
+				date="posting_date",
+			),
+			b.kpi(
+				_("Input VAT"),
 				"shield",
 				"Purchase Invoice",
-				year,
+				DONE,
 				tax,
 				color=BLUE,
 				spark="posting_date",
+				date="posting_date",
 			),
 			kpi(_("E-invoices accepted"), "check", ["Accepted", "Accepted with warnings"], GREEN),
 			kpi(_("Rejected or failed"), "alert", ["Rejected", "Failed"], RED),

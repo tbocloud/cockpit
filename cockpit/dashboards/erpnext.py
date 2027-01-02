@@ -3,15 +3,20 @@ from frappe.utils import add_days, flt, getdate
 
 from cockpit.board import between, day, days_late
 
-CYAN, VIOLET, GREEN, AMBER, RED = "", "#a78bfa", "#34d399", "#fbbf24", "#fb7185"
-BLUE, PINK, TEAL, GREY = "#60a5fa", "#f472b6", "#2dd4bf", "#64748b"
+# the colours of the desk, which follow its theme
+VIOLET, GREEN, AMBER, RED, BLUE, PINK, TEAL, CYAN, PURPLE, GREY = (
+	f"var(--{name}-500)"
+	for name in ("violet", "green", "amber", "red", "blue", "pink", "teal", "cyan", "purple", "gray")
+)
 DONE = {"docstatus": 1}
+RECEIVED = {**DONE, "payment_type": "Receive"}
+PAID = {**DONE, "payment_type": "Pay"}
 UNPAID = {"docstatus": 1, "outstanding_amount": [">", 0]}
 LEAD_COLORS = {
 	"Lead": BLUE,
-	"Open": "#22d3ee",
+	"Open": CYAN,
 	"Replied": VIOLET,
-	"Interested": "#c084fc",
+	"Interested": PURPLE,
 	"Opportunity": TEAL,
 	"Quotation": PINK,
 	"Lost Quotation": RED,
@@ -49,31 +54,55 @@ def bills(b, title, doctype, party, filters, empty):
 	)
 
 
-def received(b, dates) -> dict:
-	return {**DONE, "payment_type": "Receive", "posting_date": dates}
+def revenue(b, label, **more):
+	return b.kpi(
+		label,
+		"cash",
+		"Sales Invoice",
+		DONE,
+		"base_net_total",
+		spark="posting_date",
+		date="posting_date",
+		good="up",
+		**more,
+	)
 
 
-def paid(b, dates) -> dict:
-	return {**DONE, "payment_type": "Pay", "posting_date": dates}
+def spend(b, label, **more):
+	return b.kpi(
+		label,
+		"doc",
+		"Purchase Invoice",
+		DONE,
+		"base_net_total",
+		color=AMBER,
+		spark="posting_date",
+		date="posting_date",
+		**more,
+	)
+
+
+def collected(b):
+	return b.kpi(
+		_("Cash collected"),
+		"bolt",
+		"Payment Entry",
+		RECEIVED,
+		"base_received_amount",
+		color=GREEN,
+		spark="posting_date",
+		date="posting_date",
+		good="up",
+	)
 
 
 def executive(b) -> dict:
-	year = {**DONE, "posting_date": b.this_year}
+	period = {**DONE, "posting_date": b.period}
 	quotes = {**DONE, "status": "Open"}
 	return {
 		"kpis": [
-			b.kpi(
-				_("Revenue this year"), "cash", "Sales Invoice", year, "base_net_total", spark="posting_date"
-			),
-			b.kpi(
-				_("Cash collected (12m)"),
-				"bolt",
-				"Payment Entry",
-				received(b, b.last_12_months),
-				"base_received_amount",
-				color=GREEN,
-				spark="posting_date",
-			),
+			revenue(b, _("Revenue")),
+			collected(b),
 			b.kpi(
 				_("Receivables"),
 				"alert",
@@ -82,6 +111,7 @@ def executive(b) -> dict:
 				"outstanding_amount",
 				color=RED,
 				note=many(b, _("{0} overdue invoices"), "Sales Invoice", overdue(b)),
+				now=True,
 			),
 			b.kpi(
 				_("Payables"),
@@ -91,6 +121,7 @@ def executive(b) -> dict:
 				"outstanding_amount",
 				color=AMBER,
 				note=many(b, _("{0} bills unpaid"), "Purchase Invoice", UNPAID),
+				now=True,
 			),
 			b.kpi(
 				_("Open quotations"),
@@ -100,15 +131,16 @@ def executive(b) -> dict:
 				"base_grand_total",
 				color=VIOLET,
 				note=many(b, _("{0} quotes awaiting decision"), "Quotation", quotes),
+				now=True,
 			),
 			b.kpi(
-				_("New leads this month"),
+				_("New leads"),
 				"users",
 				"Lead",
-				{"creation": b.this_month},
 				color=BLUE,
 				spark="creation",
-				note=many(b, _("{0} last month"), "Lead", {"creation": b.last_month}),
+				date="creation",
+				good="up",
 			),
 			b.kpi(
 				_("Active employees"),
@@ -116,7 +148,7 @@ def executive(b) -> dict:
 				"Employee",
 				{"status": "Active"},
 				color=TEAL,
-				note=_("headcount today"),
+				now=True,
 			),
 		],
 		"trend": b.trend(
@@ -127,7 +159,7 @@ def executive(b) -> dict:
 					_("Collected"),
 					"Payment Entry",
 					"posting_date",
-					{**DONE, "payment_type": "Receive"},
+					RECEIVED,
 					"base_received_amount",
 					GREEN,
 				),
@@ -138,7 +170,12 @@ def executive(b) -> dict:
 		"donut": b.donut(_("Lead funnel"), "Lead", "status", center=_("leads"), colors=LEAD_COLORS),
 		"panels": [
 			b.bars(
-				_("Top customers · revenue this year"), "Sales Invoice", "customer", year, "base_net_total", 7
+				_("Top customers · revenue in the period"),
+				"Sales Invoice",
+				"customer",
+				period,
+				"base_net_total",
+				7,
 			),
 			bills(
 				b,
@@ -153,25 +190,15 @@ def executive(b) -> dict:
 
 
 def finance(b) -> dict:
-	year = {**DONE, "posting_date": b.this_year}
+	period = {**DONE, "posting_date": b.period}
 	old = {**UNPAID, "due_date": ["<", add_days(b.today, -90)]}
 	journals = {**DONE, "posting_date": b.last_12_months}
 	tax = "base_total_taxes_and_charges"
 	late = b.total("Sales Invoice", old, "outstanding_amount")
 	return {
 		"kpis": [
-			b.kpi(
-				_("Revenue this year"), "cash", "Sales Invoice", year, "base_net_total", spark="posting_date"
-			),
-			b.kpi(
-				_("Spend this year"),
-				"doc",
-				"Purchase Invoice",
-				year,
-				"base_net_total",
-				color=AMBER,
-				spark="posting_date",
-			),
+			revenue(b, _("Revenue")),
+			spend(b, _("Spend")),
 			b.kpi(
 				_("Receivables"),
 				"alert",
@@ -180,10 +207,27 @@ def finance(b) -> dict:
 				"outstanding_amount",
 				color=RED,
 				note=_("{0} over 90 days").format(b.money(late)),
+				now=True,
 			),
-			b.kpi(_("Payables"), "clock", "Purchase Invoice", UNPAID, "outstanding_amount", color=VIOLET),
-			b.kpi(_("Tax on sales this year"), "shield", "Sales Invoice", year, tax, color=GREEN),
-			b.kpi(_("Tax on purchases this year"), "shield", "Purchase Invoice", year, tax, color=BLUE),
+			b.kpi(
+				_("Payables"),
+				"clock",
+				"Purchase Invoice",
+				UNPAID,
+				"outstanding_amount",
+				color=VIOLET,
+				now=True,
+			),
+			b.kpi(_("Tax on sales"), "shield", "Sales Invoice", DONE, tax, color=GREEN, date="posting_date"),
+			b.kpi(
+				_("Tax on purchases"),
+				"shield",
+				"Purchase Invoice",
+				DONE,
+				tax,
+				color=BLUE,
+				date="posting_date",
+			),
 			b.kpi(
 				_("Invoices not submitted"),
 				"edit",
@@ -204,7 +248,7 @@ def finance(b) -> dict:
 		"donut": ageing(b, _("Receivables by age"), "Sales Invoice"),
 		"panels": [
 			b.bars(_("Receivables by customer"), "Sales Invoice", "customer", UNPAID, "outstanding_amount"),
-			b.by_branch(_("Revenue this year by branch"), "Sales Invoice", year, "base_net_total"),
+			b.by_branch(_("Revenue by branch · in the period"), "Sales Invoice", period, "base_net_total"),
 			b.by_branch(_("Receivables by branch"), "Sales Invoice", UNPAID, "outstanding_amount"),
 			b.rows(
 				_("Latest journal entries"),
@@ -231,7 +275,7 @@ def ageing(b, title, doctype):
 		doctype,
 		[
 			(_("Not due"), {**UNPAID, "due_date": [">=", b.today]}, GREEN),
-			(_("1-30 days"), due(1, 30), "#22d3ee"),
+			(_("1-30 days"), due(1, 30), CYAN),
 			(_("31-60 days"), due(31, 60), AMBER),
 			(_("61-90 days"), due(61, 90), PINK),
 			(_("Over 90 days"), {**UNPAID, "due_date": ["<", add_days(b.today, -90)]}, RED),
@@ -242,50 +286,50 @@ def ageing(b, title, doctype):
 
 
 def cash(b) -> dict:
-	came, went = received(b, b.last_12_months), paid(b, b.last_12_months)
-	inside = b.total("Payment Entry", came, "base_received_amount")
-	out = b.total("Payment Entry", went, "base_paid_amount")
-	both = {**DONE, "payment_type": ["in", ["Receive", "Pay"]], "posting_date": b.last_12_months}
-	month_in = received(b, b.this_month)
+	came = {**RECEIVED, "posting_date": b.last_12_months}
+	went = {**PAID, "posting_date": b.last_12_months}
+	both = {**DONE, "payment_type": ["in", ["Receive", "Pay"]]}
+	period = {**RECEIVED, "posting_date": b.period}
+
+	def inside(dates):
+		return flt(b.total("Payment Entry", {**RECEIVED, "posting_date": dates}, "base_received_amount"))
+
+	def out(dates):
+		return flt(b.total("Payment Entry", {**PAID, "posting_date": dates}, "base_paid_amount"))
+
 	return {
 		"kpis": [
 			b.kpi(
 				_("Received today"),
 				"bolt",
 				"Payment Entry",
-				received(b, b.today),
+				{**RECEIVED, "posting_date": b.today},
 				"base_received_amount",
 				color=TEAL,
 			),
+			collected(b),
 			b.kpi(
-				_("Received this month"),
-				"bolt",
-				"Payment Entry",
-				month_in,
-				"base_received_amount",
-				color=GREEN,
-				spark="posting_date",
-			),
-			b.kpi(
-				_("Paid out this month"),
+				_("Paid out"),
 				"cash",
 				"Payment Entry",
-				paid(b, b.this_month),
+				PAID,
 				"base_paid_amount",
 				color=RED,
 				spark="posting_date",
+				date="posting_date",
 			),
 			b.kpi(
-				_("Net cash flow (12m)"),
+				_("Net cash flow"),
 				"chart",
 				"Payment Entry",
 				both,
-				value=flt(flt(inside) - flt(out), 2),
+				value=lambda dates: flt(inside(dates) - out(dates), 2),
 				fmt="money",
-				note=_("{0} in, {1} out").format(b.money(inside), b.money(out)),
+				date="posting_date",
+				good="up",
 			),
 			b.kpi(_("Payments not submitted"), "clock", "Payment Entry", {"docstatus": 0}, color=AMBER),
-			b.kpi(_("Payments recorded (12m)"), "doc", "Payment Entry", both, color=VIOLET),
+			b.kpi(_("Payments recorded"), "doc", "Payment Entry", both, color=VIOLET, date="posting_date"),
 		],
 		"trend": b.trend(
 			_("Cash in and cash out · 12 months"),
@@ -294,7 +338,7 @@ def cash(b) -> dict:
 					_("In"),
 					"Payment Entry",
 					"posting_date",
-					{**DONE, "payment_type": "Receive"},
+					RECEIVED,
 					"base_received_amount",
 					GREEN,
 					bars=True,
@@ -303,7 +347,7 @@ def cash(b) -> dict:
 					_("Out"),
 					"Payment Entry",
 					"posting_date",
-					{**DONE, "payment_type": "Pay"},
+					PAID,
 					"base_paid_amount",
 					RED,
 					bars=True,
@@ -312,10 +356,10 @@ def cash(b) -> dict:
 			"money",
 		),
 		"donut": b.donut(
-			_("Received this month, by mode"),
+			_("Received by mode · in the period"),
 			"Payment Entry",
 			"mode_of_payment",
-			month_in,
+			period,
 			"base_received_amount",
 			_("received"),
 		),
@@ -337,12 +381,12 @@ def cash(b) -> dict:
 				label="party_name",
 			),
 			b.by_branch(
-				_("Received this month by branch"), "Payment Entry", month_in, "base_received_amount"
+				_("Received by branch · in the period"), "Payment Entry", period, "base_received_amount"
 			),
 			b.rows(
 				_("Latest payments"),
 				"Payment Entry",
-				both,
+				{**both, "posting_date": b.last_12_months},
 				[
 					"party_name",
 					"payment_type",
@@ -366,27 +410,16 @@ def cash(b) -> dict:
 
 
 def sales(b) -> dict:
-	year = {**DONE, "posting_date": b.this_year}
-	month = {**DONE, "posting_date": b.this_month}
+	period = {**DONE, "posting_date": b.period}
 	quotes = {**DONE, "status": "Open"}
-	orders = {**DONE, "transaction_date": b.this_year}
-	closed = {**DONE, "transaction_date": b.last_12_months}
-	won = b.total("Quotation", {**closed, "status": ["in", ["Ordered", "Partially Ordered"]]})
-	ended = b.total(
-		"Quotation", {**closed, "status": ["in", ["Ordered", "Partially Ordered", "Lost", "Expired"]]}
+	won = {**DONE, "status": ["in", ["Ordered", "Partially Ordered"]]}
+	ended = {**DONE, "status": ["in", ["Ordered", "Partially Ordered", "Lost", "Expired"]]}
+	n_won, n_ended = (
+		b.total("Quotation", {**which, "transaction_date": b.period}) or 0 for which in (won, ended)
 	)
 	return {
 		"kpis": [
-			b.kpi(_("Invoiced this year"), "cash", "Sales Invoice", year, "base_net_total"),
-			b.kpi(
-				_("Invoiced this month"),
-				"chart",
-				"Sales Invoice",
-				month,
-				"base_net_total",
-				color=TEAL,
-				spark="posting_date",
-			),
+			revenue(b, _("Invoiced")),
 			b.kpi(
 				_("Open quotations"),
 				"doc",
@@ -395,15 +428,18 @@ def sales(b) -> dict:
 				"base_grand_total",
 				color=VIOLET,
 				note=many(b, _("{0} quotations open"), "Quotation", quotes),
+				now=True,
 			),
 			b.kpi(
-				_("Orders this year"),
+				_("Orders"),
 				"box",
 				"Sales Order",
-				orders,
+				DONE,
 				"base_grand_total",
 				color=BLUE,
 				spark="transaction_date",
+				date="transaction_date",
+				good="up",
 			),
 			b.kpi(
 				_("Receivables"),
@@ -413,16 +449,19 @@ def sales(b) -> dict:
 				"outstanding_amount",
 				color=RED,
 				note=many(b, _("{0} invoices overdue"), "Sales Invoice", overdue(b)),
+				now=True,
 			),
 			b.kpi(
 				_("Quote win rate"),
 				"target",
 				"Quotation",
-				{**closed, "status": ["in", ["Ordered", "Partially Ordered"]]},
-				value=flt(won * 100 / ended, 1) if ended else 0,
+				won,
+				value=lambda _dates: flt(n_won * 100 / n_ended, 1) if n_ended else None,
 				fmt="pct",
 				color=GREEN,
-				note=_("{0} of {1} decided, 12 months").format(won or 0, ended or 0),
+				note=_("{0} of {1} decided").format(n_won, n_ended),
+				date="transaction_date",
+				compare=False,
 			),
 		],
 		"trend": b.trend(
@@ -439,13 +478,17 @@ def sales(b) -> dict:
 			"status",
 			{"docstatus": ["<", 2], "transaction_date": b.last_12_months},
 			center=_("quotes"),
-			colors={"Open": "#22d3ee", "Ordered": GREEN, "Expired": AMBER, "Lost": RED, "Draft": GREY},
+			colors={"Open": CYAN, "Ordered": GREEN, "Expired": AMBER, "Lost": RED, "Draft": GREY},
 		),
 		"panels": [
 			b.bars(
-				_("Top customers · invoiced this year"), "Sales Invoice", "customer", year, "base_net_total"
+				_("Top customers · invoiced in the period"),
+				"Sales Invoice",
+				"customer",
+				period,
+				"base_net_total",
 			),
-			b.by_branch(_("Invoiced this month by branch"), "Sales Invoice", month, "base_net_total"),
+			b.by_branch(_("Invoiced by branch · in the period"), "Sales Invoice", period, "base_net_total"),
 			bills(
 				b,
 				_("Overdue invoices · largest first"),
@@ -475,7 +518,13 @@ def crm(b) -> dict:
 				),
 			),
 			b.kpi(
-				_("New this month"), "bolt", "Lead", {"creation": b.this_month}, color=BLUE, spark="creation"
+				_("New leads"),
+				"bolt",
+				"Lead",
+				color=BLUE,
+				spark="creation",
+				date="creation",
+				good="up",
 			),
 			b.kpi(
 				_("Not answered yet"),
@@ -502,6 +551,7 @@ def crm(b) -> dict:
 				{"status": "Open"},
 				color=VIOLET,
 				note=b.money(b.total("Opportunity", {"status": "Open"}, "base_opportunity_amount")),
+				now=True,
 			),
 		],
 		"trend": b.trend(
@@ -533,30 +583,29 @@ def crm(b) -> dict:
 
 
 def procurement(b) -> dict:
-	year = {**DONE, "transaction_date": b.this_year}
 	waiting = {"docstatus": ["<", 2], "status": ["in", ["Draft", "Pending", "Partially Ordered"]]}
 	receive = {**DONE, "status": ["in", ["To Receive and Bill", "To Receive"]]}
 	return {
 		"kpis": [
 			b.kpi(
-				_("Ordered this year"),
+				_("Ordered"),
 				"box",
 				"Purchase Order",
-				year,
+				DONE,
 				"base_grand_total",
 				spark="transaction_date",
+				date="transaction_date",
 			),
+			spend(b, _("Billed")),
+			b.kpi(_("Orders to receive"), "clock", "Purchase Order", receive, color=AMBER, now=True),
 			b.kpi(
-				_("Billed this month"),
-				"cash",
-				"Purchase Invoice",
-				{**DONE, "posting_date": b.this_month},
-				"base_net_total",
-				color=TEAL,
-				spark="posting_date",
+				_("Orders to bill"),
+				"doc",
+				"Purchase Order",
+				{**DONE, "status": "To Bill"},
+				color=VIOLET,
+				now=True,
 			),
-			b.kpi(_("Orders to receive"), "clock", "Purchase Order", receive, color=AMBER),
-			b.kpi(_("Orders to bill"), "doc", "Purchase Order", {**DONE, "status": "To Bill"}, color=VIOLET),
 			b.kpi(
 				_("Payables"),
 				"alert",
@@ -565,8 +614,9 @@ def procurement(b) -> dict:
 				"outstanding_amount",
 				color=RED,
 				note=many(b, _("{0} bills overdue"), "Purchase Invoice", overdue(b)),
+				now=True,
 			),
-			b.kpi(_("Material requests open"), "bolt", "Material Request", waiting, color=BLUE),
+			b.kpi(_("Material requests open"), "bolt", "Material Request", waiting, color=BLUE, now=True),
 			b.kpi(_("Active suppliers"), "users", "Supplier", {"disabled": 0}, color=GREEN),
 		],
 		"trend": b.trend(
@@ -590,9 +640,9 @@ def procurement(b) -> dict:
 			b.bars(_("Payables by supplier"), "Purchase Invoice", "supplier", UNPAID, "outstanding_amount"),
 			b.bars(_("Purchase order status"), "Purchase Order", "status", {"docstatus": ["<", 2]}),
 			b.by_branch(
-				_("Billed this month by branch"),
+				_("Billed by branch · in the period"),
 				"Purchase Invoice",
-				{**DONE, "posting_date": b.this_month},
+				{**DONE, "posting_date": b.period},
 				"base_net_total",
 			),
 			bills(
@@ -609,7 +659,7 @@ def procurement(b) -> dict:
 
 def stock(b) -> dict:
 	in_stock = {"actual_qty": [">", 0]}
-	year = {**DONE, "posting_date": b.last_12_months}
+	period = {**DONE, "posting_date": b.period}
 	return {
 		"kpis": [
 			b.kpi(
@@ -619,6 +669,7 @@ def stock(b) -> dict:
 				{},
 				"stock_value",
 				note=many(b, _("{0} items and warehouses with stock"), "Bin", in_stock),
+				now=True,
 			),
 			b.kpi(
 				_("Active items"),
@@ -635,24 +686,28 @@ def stock(b) -> dict:
 				{"projected_qty": ["<", 0]},
 				color=RED,
 				note=_("projected quantity below 0"),
+				now=True,
 			),
 			b.kpi(
-				_("Delivered (12m)"),
+				_("Delivered"),
 				"bolt",
 				"Delivery Note",
-				year,
+				DONE,
 				"base_grand_total",
 				color=GREEN,
-				note=many(b, _("{0} delivery notes"), "Delivery Note", year),
+				note=many(b, _("{0} delivery notes"), "Delivery Note", period),
+				date="posting_date",
+				good="up",
 			),
 			b.kpi(
-				_("Received (12m)"),
+				_("Received"),
 				"doc",
 				"Purchase Receipt",
-				year,
+				DONE,
 				"base_grand_total",
 				color=AMBER,
-				note=many(b, _("{0} receipts"), "Purchase Receipt", year),
+				note=many(b, _("{0} receipts"), "Purchase Receipt", period),
+				date="posting_date",
 			),
 		],
 		"trend": b.trend(
@@ -829,11 +884,11 @@ def quality(b) -> dict:
 def projects(b) -> dict:
 	going = {"status": "Open"}
 	todo = {"status": ["in", ["Open", "Working", "Pending Review", "Overdue"]]}
-	hours = {"docstatus": ["<", 2], "start_date": b.last_12_months}
+	hours = {"docstatus": ["<", 2]}
 	found = b.list("Project", going, ["name", "project_name", "percent_complete"], "percent_complete desc")
 	return {
 		"kpis": [
-			b.kpi(_("Open projects"), "box", "Project", going),
+			b.kpi(_("Open projects"), "box", "Project", going, now=True),
 			b.kpi(
 				_("Average completion"),
 				"target",
@@ -845,10 +900,10 @@ def projects(b) -> dict:
 				fmt="pct",
 				note=_("of the open projects"),
 			),
-			b.kpi(_("Open tasks"), "check", "Task", todo, color=VIOLET),
+			b.kpi(_("Open tasks"), "check", "Task", todo, color=VIOLET, now=True),
 			b.kpi(_("Overdue tasks"), "alert", "Task", {**todo, "exp_end_date": ["<", b.today]}, color=RED),
 			b.kpi(
-				_("Hours logged (12m)"),
+				_("Hours logged"),
 				"clock",
 				"Timesheet",
 				hours,
@@ -856,6 +911,7 @@ def projects(b) -> dict:
 				color=AMBER,
 				fmt="hours",
 				spark="start_date",
+				date="start_date",
 			),
 		],
 		"trend": b.trend(
@@ -915,9 +971,14 @@ def support(b) -> dict:
 	waiting = {"status": ["in", ["Open", "Replied", "On Hold"]]}
 	return {
 		"kpis": [
-			b.kpi(_("Open issues"), "alert", "Issue", waiting, color=RED),
+			b.kpi(_("Open issues"), "alert", "Issue", waiting, color=RED, now=True),
 			b.kpi(
-				_("Opened this month"), "bolt", "Issue", {"opening_date": b.this_month}, spark="opening_date"
+				_("Issues opened"),
+				"bolt",
+				"Issue",
+				spark="opening_date",
+				date="opening_date",
+				good="down",
 			),
 			b.kpi(
 				_("Resolved or closed"),

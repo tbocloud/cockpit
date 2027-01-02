@@ -5,9 +5,7 @@
  "engine": "InnoDB",
  "field_order": [
   "brand",
-  "accent",
   "cb1",
-  "theme",
   "refresh_every"
  ],
  "fields": [
@@ -18,22 +16,8 @@
    "label": "Brand"
   },
   {
-   "description": "Empty: the standard cyan.",
-   "fieldname": "accent",
-   "fieldtype": "Color",
-   "label": "Accent Colour"
-  },
-  {
    "fieldname": "cb1",
    "fieldtype": "Column Break"
-  },
-  {
-   "default": "Auto",
-   "description": "Used until someone picks a theme on a dashboard. Auto follows the desk.",
-   "fieldname": "theme",
-   "fieldtype": "Select",
-   "label": "Theme",
-   "options": "Auto\nLight\nDark"
   },
   {
    "default": "60",
@@ -47,7 +31,7 @@
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-30 17:00:00.000000",
+ "modified": "2027-01-02 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Cockpit",
  "name": "Cockpit Settings",

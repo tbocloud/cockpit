@@ -20,6 +20,8 @@ from frappe.utils import (
 	nowdate,
 )
 
+from cockpit.period import COMPARE, PERIODS, earlier, span, year_start
+
 ALL = "__all__"
 OWN_FIELDS = frozenset(("name", "owner", "creation", "modified", "modified_by", "docstatus"))
 WITH_ABBR = frozenset(("Department", "Warehouse", "Cost Center", "Account"))
@@ -50,7 +52,7 @@ def between(start, end) -> list:
 
 
 class Board:
-	def __init__(self, company=None):
+	def __init__(self, company=None, period=None, compare=None):
 		self.companies = _companies()
 		names = [c.name for c in self.companies]
 		if company not in names:
@@ -70,6 +72,19 @@ class Board:
 		self.last_month = between(add_months(first, -1), add_days(first, -1))
 		self.this_year = between(f"{self.today[:4]}-01-01", last)
 		self.last_12_months = between(add_months(first, -11), last)
+
+		self.choice = period if period in PERIODS else "year"
+		self.compare = compare if compare in COMPARE else "year"
+		self.follows = False  # whether anything on this dashboard follows the chosen period
+		whose = [c.name for c in self.companies if c.name != ALL] if company == ALL else [company]
+		self.dates = span(self.choice, getdate(self.today), year_start(self.today, filter(None, whose)))
+		self.before = earlier(self.choice, self.compare, *self.dates)
+
+	@property
+	def period(self) -> list:
+		"""The chosen dates, as a filter."""
+		self.follows = True
+		return between(*self.dates)
 
 	# the database
 
@@ -171,10 +186,24 @@ class Board:
 		note="",
 		spark="",
 		value=None,
+		date="",
+		good="",
+		compare=True,
+		now=False,
 	):
-		"""`spark`: a date field; draws the last six months of the same figure. `value`: a figure made elsewhere."""
+		"""`spark`: a date field; draws the last six months of the same figure. `value`: a figure made elsewhere.
+
+		`date`: a date field; the figure follows the chosen period and is compared with the earlier dates, and `value`
+		may be a function of the dates. `good`: "up" or "down", when a rise is good or bad. `compare=False` where the
+		documents change with age: old quotations have had longer to be won. `now`: says that it is as of today."""
+		rest = filters or {}
+		if date:
+			filters = {**rest, date: self.period}
 		self.check(doctype, filters or ())
-		if value is None:
+		value_of = value if callable(value) else None
+		if value_of:
+			value = value_of(filters[date])
+		elif value is None:
 			value = self.total(doctype, filters, field, agg)
 			if value is None:
 				return None
@@ -187,8 +216,15 @@ class Board:
 			"note": note,
 			"route": self.route(doctype, filters),
 		}
+		if now:
+			out["now"] = True
+		if date and compare:
+			then = {**rest, date: between(*self.before)}
+			out.update(compared=True, good=good, before=None)
+			if self.total(doctype, then):  # without a document there is nothing to compare with
+				out["before"] = value_of(then[date]) if value_of else self.total(doctype, then, field, agg)
 		if spark:
-			rest = {k: v for k, v in (filters or {}).items() if k != spark}
+			rest = {k: v for k, v in rest.items() if k != spark}
 			out["spark"] = self._by_month(doctype, spark, rest, field, 6)
 		return out
 
@@ -266,7 +302,7 @@ class Board:
 			item["color"] = (colors or {}).get(item["key"], "")
 		if len(items) > SHARE + 1:
 			rest = flt(sum(i["value"] for i in items[SHARE:]), 2)
-			items = [*items[:SHARE], {"label": _("Other"), "value": rest, "color": "#64748b"}]
+			items = [*items[:SHARE], {"label": _("Other"), "value": rest, "color": "var(--gray-500)"}]
 		return self._donut(title, items, center, doctype, field)
 
 	@optional

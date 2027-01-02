@@ -9,12 +9,16 @@ site without HRMS has no HR dashboards, one without Education has no school dash
 - The figures are added up in the database and follow the permissions of the reader.
 - A click on a figure opens exactly the records it counts.
 - The dashboards refresh every minute, and rest while they are off screen.
+- One selector for the period: this month, quarter or financial year, or the last whole one. The figures that follow it
+  are compared with the same days last year, or with the period before, and say whether that is better or worse.
+  Figures such as receivables are as of today and are not compared.
+- The look is the desk's own, in light and dark, with the colours of the site's skin.
 - With several companies there is a company selector. "All companies" converts to one currency at today's rate, and
   is offered only when every rate is known.
 
 #### Settings
 
-- **Cockpit Settings**: brand, accent colour, theme, seconds between two refreshes.
+- **Cockpit Settings**: brand, seconds between two refreshes.
 - **Cockpit Dashboard**: one record for each dashboard. Show it or not, its title, its workspaces, its roles.
 
 #### Dashboards of another app
@@ -35,11 +39,18 @@ DASHBOARDS = [dashboard("my_rooms", "Rooms", "my_app.cockpit.rooms", on=["Home"]
 
 def rooms(b):
 	return {
-		"kpis": [b.kpi("Free rooms", "box", "Room", {"status": "Free"})],
+		"kpis": [
+			b.kpi("Free rooms", "box", "Room", {"status": "Free"}, now=True),
+			b.kpi("Bookings", "box", "Booking", {"docstatus": 1}, date="from_date", good="up"),
+		],
 		"donut": b.donut("Rooms by status", "Room", "status"),
 		"panels": [b.bars("Rooms by floor", "Room", "floor")],
 	}
 ```
+
+A figure with a `date` follows the period and is compared; `good` is `"up"` or `"down"` when a rise is good or bad.
+Leave out the comparison (`compare=False`) where the documents change with age, as quotations that are still to be won.
+For a panel use `b.period` as the filter of the date.
 
 Run `bench migrate`. Where a client's own dashboard and a standard one want the same workspace, the client's own is
 shown. `cockpit/board.py` has all the pieces: `kpi, trend, series, donut, slices, bars, by_branch, rows, table`.
@@ -47,7 +58,7 @@ shown. `cockpit/board.py` has all the pieces: `kpi, trend, series, donut, slices
 #### Known limits
 
 - Outstanding amounts are added up as they are stored, in the currency of the customer's or supplier's account.
-- "This year" is the calendar year.
+- The financial year is that of ERPNext. Without one, or when the companies differ, it is the calendar year.
 
 ### Installation
 
@@ -58,4 +69,4 @@ bench --site your-site install-app cockpit
 
 ### License
 
-MIT. The title font, Orbitron, is under the SIL Open Font License (`cockpit/public/fonts/OFL.txt`).
+MIT.

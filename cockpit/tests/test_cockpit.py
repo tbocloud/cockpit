@@ -5,7 +5,8 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, add_months, flt, get_first_day, nowdate
 
 from cockpit import api, desk, registry, setup
-from cockpit.board import ALL, Board
+from cockpit.board import ALL, Board, between
+from cockpit.period import PERIODS
 
 HR, ACCOUNTS, NOBODY = "cockpit-hr@example.com", "cockpit-ac@example.com", "cockpit-no@example.com"
 
@@ -147,13 +148,21 @@ class TestFigures(CockpitCase):
 		fee = {"docstatus": 1, "posting_date": before, "due_date": before, "outstanding_amount": 77}
 		self.raw("Sales Invoice", customer="_c", customer_name="C", student=one, **fee)
 
+	def every_dashboard_in_every_period(self):
+		for key in registry.for_reader():
+			out = api.get(key)
+			yield key, out
+			if out["period"]:
+				for period in PERIODS:
+					if period != out["period"]["choice"]:
+						yield key, {**api.get(key, period=period), "trend": None}
+
 	def test_every_figure_equals_the_list_it_opens(self):
 		self.fill()
 		if "education" in registry.dashboards():
 			self.fill_school()
 		seen, made_elsewhere = 0, {"pct", "score"}
-		for key in registry.for_reader():
-			out = api.get(key)
+		for key, out in self.every_dashboard_in_every_period():
 			items = [(i, i["fmt"]) for i in out["kpis"]]
 			for panel in filter(None, (out["donut"], *out["panels"])):
 				if panel["kind"] in ("bars", "donut"):
@@ -173,7 +182,7 @@ class TestFigures(CockpitCase):
 				route = item.get("route") or {}
 				if not route.get("doctype") or fmt in made_elsewhere:
 					continue
-				if item["label"] in ("Average tenure", "Average presence (30 days)", "Net cash flow (12m)"):
+				if item["label"] in ("Average tenure", "Average presence (30 days)", "Net cash flow"):
 					continue
 				if "GST on" in item["label"] or (key == "gst" and item["label"].startswith("On ")):
 					continue
@@ -300,6 +309,84 @@ class TestFigures(CockpitCase):
 		self.assertNotIn(ALL, [c.name for c in Board().companies])
 		self.assertNotEqual(Board(ALL).selected, ALL)
 		self.assertIn(other, [c.name for c in Board().companies])
+
+
+class TestPeriods(CockpitCase):
+	def sales(self, board=None, **more):
+		board = board or Board(self.company, "month", "year")
+		return board.kpi(
+			"x", "cash", "Sales Invoice", {"docstatus": 1}, "base_net_total", date="posting_date", **more
+		)
+
+	def bill(self, date, amount):
+		self.raw("Sales Invoice", docstatus=1, posting_date=date, base_net_total=amount)
+
+	def test_a_figure_and_the_same_days_before(self):
+		today, was = nowdate(), self.sales(good="up")
+		self.bill(today, 70)
+		self.bill(add_days(today, 1), 1000)
+		self.bill(add_months(today, -12), 50)
+		self.bill(add_days(add_months(today, -12), 1), 1000)
+		now = self.sales(good="up")
+		self.assertEqual((now["value"] - was["value"], now["before"] - (was["before"] or 0)), (70, 50))
+		self.assertEqual((now["compared"], now["good"]), (True, "up"))
+		rows = frappe.get_list(
+			"Sales Invoice", filters=now["route"]["filters"], fields=["base_net_total"], limit=0
+		)
+		self.assertEqual(flt(sum(r.base_net_total for r in rows), 2), now["value"])
+
+	def test_nothing_before_is_not_the_same_as_zero_before(self):
+		frappe.db.delete("Sales Invoice", {"posting_date": between(*Board(period="month").before)})
+		self.assertIsNone(self.sales()["before"])
+		then = add_months(nowdate(), -12)
+		self.bill(then, 40)
+		self.bill(then, -40)
+		self.assertEqual(self.sales()["before"], 0)
+
+	def test_a_lead_of_this_afternoon_counts_today(self):
+		def leads():
+			return Board(period="month").kpi("x", "users", "Lead", date="creation")["value"]
+
+		before = leads()
+		self.raw("Lead", lead_name="_late", creation=f"{nowdate()} 23:30:00")
+		self.assertEqual(leads(), before + 1)
+
+	def test_a_figure_made_elsewhere_is_made_for_both_dates(self):
+		self.bill(add_months(nowdate(), -12), 5)
+		board, asked = Board(period="month"), []
+		out = self.sales(board, value=lambda dates: asked.append(dates) or len(asked))
+		self.assertEqual((out["value"], out["before"]), (1, 2))
+		self.assertEqual(asked, [between(*board.dates), between(*board.before)])
+
+	def test_a_win_rate_without_a_decision_is_not_zero(self):
+		frappe.db.delete("Quotation")
+
+		def rate():
+			return next(k for k in api.get("sales")["kpis"] if k["label"] == "Quote win rate")
+
+		self.assertIsNone(rate()["value"])
+		for status in ("Ordered", "Lost"):
+			self.raw("Quotation", docstatus=1, status=status, transaction_date=nowdate())
+		self.assertEqual(rate()["value"], 50)
+		self.assertNotIn("compared", rate())
+
+	def test_every_tile_has_a_name_of_its_own(self):
+		for key in registry.for_reader():
+			labels = [k["label"] for k in api.get(key)["kpis"]]
+			self.assertEqual(len(labels), len(set(labels)), (key, labels))
+
+	def test_only_what_names_its_date_is_compared(self):
+		plain = Board().kpi("x", "cash", "Sales Invoice", {"docstatus": 1}, spark="posting_date")
+		self.assertNotIn("compared", plain)
+		self.assertNotIn("compared", self.sales(compare=False))
+
+	def test_the_choice_of_the_reader(self):
+		out = api.get("finance", period="last_month", compare="before")["period"]
+		self.assertEqual((out["choice"], out["compare"]), ("last_month", "before"))
+		self.assertEqual(out["end"], str(add_days(get_first_day(nowdate()), -1)))
+		wrong = api.get("finance", period="../x", compare="x")["period"]
+		self.assertEqual((wrong["choice"], wrong["compare"], wrong["end"]), ("year", "year", nowdate()))
+		self.assertIsNone(api.get("quality")["period"])
 
 
 class TestWhoSeesWhat(CockpitCase):

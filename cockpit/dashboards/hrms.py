@@ -2,7 +2,7 @@ from frappe import _
 from frappe.utils import add_days, cint, flt, get_first_day, get_last_day, getdate
 
 from cockpit.board import between, day
-from cockpit.dashboards.erpnext import AMBER, BLUE, DONE, GREEN, GREY, PINK, RED, TEAL, VIOLET, many
+from cockpit.dashboards.erpnext import AMBER, BLUE, CYAN, DONE, GREEN, GREY, PINK, RED, TEAL, VIOLET, many
 
 ACTIVE = {"status": "Active"}
 PRESENT = {"docstatus": 1, "status": ["in", ["Present", "Work From Home", "Half Day"]]}
@@ -48,27 +48,28 @@ def people(b) -> dict:
 		for s in worked
 	]
 	parties.sort(key=lambda p: (p[0], p[1].employee_name or ""))
-	this_year = f"{today.year}-01-01"
 	return {
 		"kpis": [
-			b.kpi(_("Active employees"), "users", "Employee", ACTIVE),
+			b.kpi(_("Active employees"), "users", "Employee", ACTIVE, now=True),
 			b.kpi(
 				_("Present today"), "check", "Attendance", {**PRESENT, "attendance_date": b.today}, color=TEAL
 			),
 			on_leave_today(b),
 			b.kpi(
-				_("Joined this year"),
+				_("Joined"),
 				"bolt",
 				"Employee",
-				{"date_of_joining": between(this_year, b.today)},
 				color=GREEN,
+				date="date_of_joining",
 			),
 			b.kpi(
-				_("Left this year"),
+				_("Left"),
 				"alert",
 				"Employee",
-				{"status": "Left", "relieving_date": between(this_year, b.today)},
+				{"status": "Left"},
 				color=RED,
+				date="relieving_date",
+				good="down",
 			),
 			b.kpi(
 				_("Average tenure"),
@@ -132,7 +133,7 @@ def attendance(b) -> dict:
 	days = len(b.group("Attendance", {**PRESENT, "attendance_date": month}, by=["attendance_date"]))
 	return {
 		"kpis": [
-			b.kpi(_("Active employees"), "users", "Employee", ACTIVE),
+			b.kpi(_("Active employees"), "users", "Employee", ACTIVE, now=True),
 			b.kpi(
 				_("Present today"),
 				"check",
@@ -253,24 +254,32 @@ def leaves(b, title, filters, order_by, empty):
 
 
 def leave(b) -> dict:
-	taken = {"docstatus": 1, "status": "Approved", "from_date": b.this_year}
+	approved = {"docstatus": 1, "status": "Approved"}
+	taken = {**approved, "from_date": b.period}
 	soon = {
-		"docstatus": 1,
-		"status": "Approved",
+		**approved,
 		"from_date": between(add_days(b.today, 1), add_days(b.today, 30)),
 	}
 	days = "total_leave_days"
 	return {
 		"kpis": [
 			b.kpi(
-				_("Applications this year"),
+				_("Applications"),
 				"doc",
 				"Leave Application",
-				{"docstatus": ["<", 2], "from_date": b.this_year},
+				{"docstatus": ["<", 2]},
 				spark="from_date",
+				date="from_date",
 			),
 			b.kpi(
-				_("Days taken this year"), "cal", "Leave Application", taken, days, color=AMBER, fmt="days"
+				_("Days taken"),
+				"cal",
+				"Leave Application",
+				approved,
+				days,
+				color=AMBER,
+				fmt="days",
+				date="from_date",
 			),
 			requests(b),
 			on_leave_today(b),
@@ -283,7 +292,7 @@ def leave(b) -> dict:
 					_("Days"),
 					"Leave Application",
 					"from_date",
-					{"docstatus": 1, "status": "Approved"},
+					approved,
 					days,
 					AMBER,
 					bars=True,
@@ -292,7 +301,7 @@ def leave(b) -> dict:
 			"days",
 		),
 		"donut": b.donut(
-			_("Days by leave type · this year"),
+			_("Days by leave type · in the period"),
 			"Leave Application",
 			"leave_type",
 			taken,
@@ -301,7 +310,7 @@ def leave(b) -> dict:
 		),
 		"panels": [
 			b.bars(
-				_("Most leave days · this year"),
+				_("Most leave days · in the period"),
 				"Leave Application",
 				"employee",
 				taken,
@@ -325,7 +334,6 @@ def payroll(b) -> dict:
 	last = b.list("Salary Slip", DONE, ["start_date"], "start_date desc", 1)
 	start = get_first_day(last[0].start_date if last else b.today)
 	month = {**DONE, "start_date": between(start, get_last_day(start))}
-	year = {**DONE, "start_date": b.this_year}
 	name = getdate(start).strftime("%B %Y")
 	return {
 		"kpis": [
@@ -336,13 +344,14 @@ def payroll(b) -> dict:
 			),
 			b.kpi(_("Salary slips"), "doc", "Salary Slip", month, color=GREEN, note=name),
 			b.kpi(
-				_("Gross pay this year"),
+				_("Gross pay in the period"),
 				"chart",
 				"Salary Slip",
-				year,
+				DONE,
 				"base_gross_pay",
 				color=TEAL,
 				spark="start_date",
+				date="start_date",
 			),
 			b.kpi(_("Slips not submitted"), "clock", "Salary Slip", {"docstatus": 0}, color=AMBER),
 		],
@@ -392,7 +401,7 @@ def payroll(b) -> dict:
 def expense(b) -> dict:
 	waiting = {"docstatus": 0, "approval_status": "Draft"}
 	approved = {"docstatus": 1, "approval_status": "Approved"}
-	month = {**approved, "posting_date": b.this_month}
+	period = {**approved, "posting_date": b.period}
 	unpaid = {"docstatus": 1, "status": ["in", ["Unpaid", "Partially Paid"]]}
 	claimed, allowed = "base_total_claimed_amount", "base_total_sanctioned_amount"
 	advances = {"docstatus": 1, "status": ["in", ["Paid", "Partially Paid"]]}
@@ -408,20 +417,14 @@ def expense(b) -> dict:
 				note=many(b, _("{0} claims"), "Expense Claim", waiting),
 			),
 			b.kpi(
-				_("Approved this month"),
+				_("Approved"),
 				"check",
 				"Expense Claim",
-				month,
+				approved,
 				allowed,
 				color=GREEN,
 				spark="posting_date",
-			),
-			b.kpi(
-				_("Approved this year"),
-				"cash",
-				"Expense Claim",
-				{**approved, "posting_date": b.this_year},
-				allowed,
+				date="posting_date",
 			),
 			b.kpi(
 				_("Approved, not fully paid"),
@@ -474,14 +477,14 @@ def expense(b) -> dict:
 		),
 		"panels": [
 			b.bars(
-				_("Most claimed · this year"),
+				_("Most claimed · in the period"),
 				"Expense Claim",
 				"employee",
-				{**approved, "posting_date": b.this_year},
+				period,
 				allowed,
 				label="employee_name",
 			),
-			b.by_branch(_("Approved this month by branch"), "Expense Claim", month, allowed),
+			b.by_branch(_("Approved by branch · in the period"), "Expense Claim", period, allowed),
 			b.rows(
 				_("Waiting the longest"),
 				"Expense Claim",
@@ -576,11 +579,12 @@ def performance(b) -> dict:
 				_("Goals past their date"), "alert", "Goal", {**going, "end_date": ["<", b.today]}, color=RED
 			),
 			b.kpi(
-				_("Appraisals this year"),
+				_("Appraisals"),
 				"doc",
 				"Appraisal",
-				{"docstatus": 1, "end_date": b.this_year},
+				{"docstatus": 1},
 				note=many(b, _("{0} not submitted"), "Appraisal", {"docstatus": 0}),
+				date="end_date",
 			),
 			b.kpi(
 				_("Average final score"),
@@ -606,7 +610,7 @@ def performance(b) -> dict:
 			"Goal",
 			"status",
 			center=_("goals"),
-			colors={"Completed": GREEN, "In Progress": "#22d3ee", "Pending": AMBER, "Closed": GREY},
+			colors={"Completed": GREEN, "In Progress": CYAN, "Pending": AMBER, "Closed": GREY},
 		),
 		"panels": [
 			b.bars(_("Goals in progress by person"), "Goal", "employee", going, label="employee_name"),

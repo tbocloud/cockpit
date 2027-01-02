@@ -17,7 +17,7 @@ def education(b, money=True) -> dict:
 	fees = _fees(b) if money else {"kpis": [], "panels": []}
 	return {
 		"kpis": [
-			b.kpi(_("Active students"), "users", "Student", active),
+			b.kpi(_("Active students"), "users", "Student", active, now=True),
 			b.kpi(
 				_("Applications waiting"),
 				"doc",
@@ -26,12 +26,14 @@ def education(b, money=True) -> dict:
 				color=PINK,
 			),
 			b.kpi(
-				_("Admissions this month"),
+				_("Admissions"),
 				"bolt",
 				"Program Enrollment",
-				{**DONE, "enrollment_date": b.this_month},
+				DONE,
 				color=GREEN,
 				spark="enrollment_date",
+				date="enrollment_date",
+				good="up",
 			),
 			b.kpi(_("Batches and groups"), "box", "Student Group", {"disabled": 0}, color=VIOLET),
 			b.kpi(_("Classes today"), "cal", "Course Schedule", {"schedule_date": b.today}, color=TEAL),

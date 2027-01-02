@@ -1,11 +1,26 @@
 // Draws the dashboards on the workspaces. All figures, and what a click on them opens, come from cockpit.api.get.
+import { change } from "./change";
 import { ICONS } from "./icons";
 
-const PALETTE = ["var(--a1)", "#a78bfa", "#34d399", "#fbbf24", "#fb7185", "#60a5fa", "#f472b6", "#2dd4bf", "#c084fc", "#facc15"];
+// the colours of the desk, which follow its theme
+const PALETTE = ["blue", "green", "amber", "violet", "pink", "teal", "orange", "cyan", "purple", "red"].map((c) => `var(--${c}-500)`);
+// the first colours of Cockpit, which other apps still send
+const RETIRED = {
+	"#22d3ee": "cyan",
+	"#a78bfa": "violet",
+	"#34d399": "green",
+	"#fbbf24": "amber",
+	"#fb7185": "red",
+	"#60a5fa": "blue",
+	"#f472b6": "pink",
+	"#2dd4bf": "teal",
+	"#c084fc": "purple",
+	"#64748b": "gray",
+};
 const CHANGE_SHOWN = 5 * 60 * 1000; // how long a tile says by how much it changed
 const boot = () => frappe.boot.cockpit || {};
 const esc = (v) => frappe.utils.escape_html(String(v ?? ""));
-const css = (v) => (/^(#[0-9a-f]{3,8}|var\(--[\w-]+\))$/i.test(v || "") ? v : "");
+const css = (v) => (RETIRED[v] ? `var(--${RETIRED[v]}-500)` : /^(#[0-9a-f]{3,8}|var\(--[\w-]+\))$/i.test(v || "") ? v : "");
 const colour = (item, i) => css(item.color) || PALETTE[i % PALETTE.length];
 const kept = {
 	get(key, other) {
@@ -31,6 +46,7 @@ const month_end = (m) => {
 	const [y, n] = m.split("-").map(Number);
 	return `${m}-${new Date(y, n, 0).getDate()}`;
 };
+const date_long = (d) => new Date(`${d}T00:00:00`).toLocaleDateString(lang(), { day: "numeric", month: "short", year: "numeric" });
 const lang = () => (frappe.boot.lang || "en").replace("_", "-");
 const clock = (more) => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", ...more });
 
@@ -46,7 +62,6 @@ class Dashboard {
 		this.values = {};
 		this.changes = {};
 		this.at = 0;
-		if (css(boot().accent)) this.el.style.setProperty("--accent", boot().accent);
 		this.start();
 	}
 
@@ -63,7 +78,6 @@ class Dashboard {
 		const ready = new Promise((done) => (style.onload = style.onerror = done));
 		this.root.prepend(style);
 		await ready;
-		this.theme();
 		this.el.style.visibility = "";
 		this.$(".wait").textContent = __("Loading dashboard…");
 		this.listen();
@@ -84,19 +98,16 @@ class Dashboard {
 			},
 			{ signal }
 		);
-		this.el.addEventListener("change", (e) => e.target.matches(".co") && kept.set("company", e.target.value), { signal });
+		this.el.addEventListener("change", (e) => e.target.dataset.keep && kept.set(e.target.dataset.keep, e.target.value), { signal });
 		window.addEventListener(
 			"cockpit",
 			({ detail }) => {
-				if (detail === "theme") this.theme();
 				if (detail === "auto") this.status();
-				if (detail === "company" && this.data) this.load();
+				if (["company", "period", "compare"].includes(detail) && this.data) this.load();
 			},
 			{ signal }
 		);
 		document.addEventListener("visibilitychange", () => this.tick(), { signal });
-		this.watch = new MutationObserver(() => this.theme());
-		this.watch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 		this.size = new ResizeObserver(() => {
 			clearTimeout(this.sizing);
 			this.sizing = setTimeout(() => this.data && this.resize(), 120);
@@ -109,29 +120,16 @@ class Dashboard {
 		if (!this.host.isConnected) {
 			clearInterval(this.timer);
 			this.off.abort();
-			this.watch.disconnect();
 			this.size.disconnect();
 			return;
 		}
 		if (!this.at || this.busy) return;
 		const left = this.every - (Date.now() - this.at);
-		this.ring(left);
 		if (left <= 0 && !this.paused && !document.hidden && this.host.getClientRects().length) this.load();
 	}
 
 	get paused() {
 		return kept.get("auto", "on") === "off";
-	}
-
-	theme() {
-		const choice = kept.get("theme", boot().theme || "auto");
-		const desk = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
-		this.el.dataset.th = choice === "auto" ? desk : choice;
-		for (const b of this.root.querySelectorAll("[data-theme-choice]")) {
-			const on = b.dataset.themeChoice === choice;
-			b.classList.toggle("on", on);
-			b.setAttribute("aria-pressed", on);
-		}
 	}
 
 	async load() {
@@ -145,7 +143,7 @@ class Dashboard {
 		} catch {
 			this.failed = true;
 		}
-		if (turn !== this.turn) return; // another company was chosen meanwhile
+		if (turn !== this.turn) return; // another company or period was chosen meanwhile
 		this.busy = false;
 		this.el.classList.remove("busy");
 		this.at = Date.now();
@@ -155,7 +153,8 @@ class Dashboard {
 			return;
 		}
 		if (!data) return this.host.closest(".widget")?.classList.add("hidden");
-		const same = this.data && this.data.company === data.company;
+		const about = (d) => JSON.stringify([d.company, d.period]);
+		const same = this.data && about(this.data) === about(data);
 		if (!same) [this.values, this.changes] = [{}, {}];
 		this.data = data;
 		this.draw(Boolean(same));
@@ -166,7 +165,12 @@ class Dashboard {
 		const response = await fetch("/api/method/cockpit.api.get", {
 			method: "POST",
 			headers: { "Content-Type": "application/json", Accept: "application/json", "X-Frappe-CSRF-Token": frappe.csrf_token },
-			body: JSON.stringify({ key: this.key, company: kept.get("company", "") || null }),
+			body: JSON.stringify({
+				key: this.key,
+				company: kept.get("company", "") || null,
+				period: kept.get("period", "") || null,
+				compare: kept.get("compare", "") || null,
+			}),
 		});
 		if (!response.ok) throw new Error(response.status);
 		return (await response.json()).message;
@@ -177,8 +181,6 @@ class Dashboard {
 		if (doing?.dataset.do === "refresh") return this.load();
 		if (doing?.dataset.do === "auto") return kept.set("auto", this.paused ? "on" : "off");
 		if (doing?.dataset.do === "settings") return frappe.set_route("cockpit-dashboard");
-		const theme = e.target.closest("[data-theme-choice]");
-		if (theme) return kept.set("theme", theme.dataset.themeChoice);
 		const to = e.target.closest("[data-to]");
 		if (to) this.open(this.routes[to.dataset.to]);
 	}
@@ -222,9 +224,9 @@ class Dashboard {
 		if (!quiet || !this.$(".hd")) this.shell();
 		this.$(".ttl").textContent = d.title;
 		this.$(".sub").textContent = d.subtitle || "";
-		this.$(".day").textContent = new Date().toLocaleDateString(lang(), { weekday: "short", day: "numeric", month: "short", year: "numeric" });
-		this.$(".link").innerHTML = d.link ? `<span ${this.to(d.link, "chip va")}>${esc(d.link.label)} →</span>` : "";
+		this.$(".link").innerHTML = d.link ? `<span ${this.to(d.link, "va")}>${esc(d.link.label)} →</span>` : "";
 		this.company();
+		this.period();
 		this.$(".warn").hidden = !d.warning;
 		this.$(".warn").textContent = d.warning || "";
 		this.kpis(quiet);
@@ -236,31 +238,33 @@ class Dashboard {
 		this.trends.forEach((p, i) => this.plot(this.root.querySelectorAll(".ch")[i], p, !quiet));
 		this.donuts();
 		if (!quiet) setTimeout(() => this.root.querySelectorAll(".bf").forEach((b) => (b.style.width = `${b.dataset.w}%`)), 60);
-		this.updated = clock({ second: "2-digit" });
-		this.theme();
+		this.updated = clock();
 		this.status();
-		this.ring(this.every);
 	}
 
 	shell() {
-		const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
-		const themes = [
-			["auto", __("Auto")],
-			["light", __("Light")],
-			["dark", __("Dark")],
-		];
+		const choices = (list) => list.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("");
+		const button = (doing, title, icon) => `<button type="button" class="ib" data-do="${doing}" title="${esc(title)}" aria-label="${esc(title)}">${icon}</button>`;
 		this.el.innerHTML = `
-			<div class="hd"><div class="hl"><div class="ttl" role="heading" aria-level="2"></div><div class="sub"></div>
-				<div class="meta"><span class="chip day"></span><span class="link"></span></div></div>
-			<div class="ctl"><div class="live"><span class="dot"></span><span class="st"></span><span class="sep">·</span><span class="ut"></span></div>
-				<div class="btns"><select class="ib co" aria-label="${esc(__("Company"))}"></select>
-					<button type="button" class="ib rf" data-do="refresh" title="${esc(__("Refresh now"))}" aria-label="${esc(__("Refresh now"))}"><svg viewBox="0 0 36 36" aria-hidden="true"><circle class="rg0" cx="18" cy="18" r="15"/><circle class="rg" cx="18" cy="18" r="15"/><path class="ri" d="M24 18a6 6 0 1 1-1.8-4.3M22.6 10.6v3.4h-3.4"/></svg><span class="nx"></span></button>
-					<button type="button" class="ib ap" data-do="auto"></button>
-					<div class="seg" role="group" aria-label="${esc(__("Theme"))}">${themes.map(([v, l]) => `<button type="button" data-theme-choice="${v}">${esc(l)}</button>`).join("")}</div>
-					${boot().manager ? `<button type="button" class="ib" data-do="settings" title="${esc(__("Dashboards: where and for whom"))}" aria-label="${esc(__("Dashboard settings"))}">${svg("gear")}</button>` : ""}
-				</div></div></div>
-			<div class="warn" hidden></div><div class="kp"></div><div class="body"></div>
-			<div class="ft">${esc(__("Updates by itself · rests while it is off screen · tap a figure to open its records"))}</div>`;
+			<div class="hd"><div class="hl"><div class="ttl" role="heading" aria-level="2"></div><div class="sub"></div><div class="dates"></div><div class="link"></div></div>
+				<div class="ctl"><div class="btns">
+					<select class="ib pe" data-keep="period" aria-label="${esc(__("Period"))}">${choices([
+			["month", __("This month")],
+			["quarter", __("This quarter")],
+			["year", __("This financial year")],
+			["last_month", __("Last month")],
+			["last_quarter", __("Last quarter")],
+			["last_year", __("Last financial year")],
+		])}</select>
+					<select class="ib cm" data-keep="compare" aria-label="${esc(__("Compare with"))}">${choices([
+			["year", __("Same days last year")],
+			["before", __("The period before")],
+		])}</select>
+					<select class="ib co" data-keep="company" aria-label="${esc(__("Company"))}"></select></div>
+					<div class="live"><span class="dot"></span><span class="st"></span>
+					${button("refresh", __("Refresh now"), ICONS.refresh)}<button type="button" class="ib ap" data-do="auto"></button>
+					${boot().manager ? button("settings", __("Dashboards: where and for whom"), ICONS.gear) : ""}</div></div></div>
+			<div class="warn" hidden></div><div class="kp"></div><div class="body"></div>`;
 	}
 
 	company() {
@@ -269,28 +273,35 @@ class Dashboard {
 		select.innerHTML = companies.map((c) => `<option value="${esc(c.name)}">${esc(c.abbr || c.name)}</option>`).join("");
 		select.value = company || "";
 		select.title = company === "__all__" ? "" : company || "";
-		select.style.display = companies.length > 1 ? "" : "none";
+		select.hidden = companies.length < 2;
+	}
+
+	period() {
+		const p = this.data.period;
+		for (const [select, value] of [
+			[this.$(".pe"), p?.choice],
+			[this.$(".cm"), p?.compare],
+		]) {
+			select.hidden = !p;
+			if (p) select.value = value;
+		}
+		const dates = p && [p.start, p.end, p.from, p.to].map((d) => `<bdi>${esc(date_long(d))}</bdi>`);
+		this.$(".dates").innerHTML = p ? __("{0} to {1}, against {2} to {3}", dates) : "";
 	}
 
 	status() {
 		if (!this.$(".hd")) return;
 		this.el.classList.toggle("off", Boolean(this.failed));
 		this.el.classList.toggle("paused", this.paused);
-		this.$(".st").textContent = this.failed ? __("No connection · last figures") : this.paused ? __("Paused") : __("Live");
-		this.$(".ut").textContent = __("Updated {0}", [this.updated]);
-		this.$(".ap").innerHTML = this.paused
-			? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" fill="currentColor"/></svg>${esc(__("Resume"))}`
-			: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>${esc(__("Pause"))}`;
-		this.ring(this.every - (Date.now() - this.at));
-	}
-
-	ring(left) {
-		const ring = this.$(".rg");
-		if (!ring) return;
-		const round = 2 * Math.PI * 15;
-		ring.style.strokeDasharray = round;
-		ring.style.strokeDashoffset = this.paused ? round : round * (1 - Math.max(left, 0) / this.every);
-		this.$(".nx").textContent = this.paused ? __("Off") : `${Math.max(Math.ceil(left / 1000), 0)}s`;
+		this.$(".st").textContent = this.failed
+			? __("No connection, figures of {0}", [this.updated])
+			: this.paused
+			? __("Paused, updated {0}", [this.updated])
+			: __("Updated {0}", [this.updated]);
+		const pause = this.$(".ap");
+		pause.innerHTML = this.paused ? ICONS.resume : ICONS.pause;
+		pause.title = this.paused ? __("Update by itself again") : __("Stop updating by itself");
+		pause.setAttribute("aria-label", pause.title);
 	}
 
 	// the figures
@@ -298,19 +309,20 @@ class Dashboard {
 	kpis(quiet) {
 		const box = this.$(".kp");
 		box.innerHTML = this.data.kpis
-			.map((k, i) => {
-				const spark = k.spark ? this.spark(k.spark, colour(k, i)) : "";
-				return `<div ${this.to(k.route, `t ${quiet ? "" : "in"}`)} style="--c:${colour(k, i)};animation-delay:${i * 60}ms">
-					<div class="tl"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[k.icon] || ICONS.chart}</svg></span><span class="lb">${esc(k.label)}</span><span class="bd"></span></div>
+			.map((k) => {
+				const spark = k.spark ? this.spark(k.spark) : "";
+				const about = [k.compared ? this.compared(k) : "", k.note ? `<span>${esc(k.note)}</span>` : k.compared ? "" : this.months_change(k)].join("");
+				return `<div ${this.to(k.route, "t")}>
+					<div class="tl"><span class="lb">${esc(k.label)}</span><span class="bd"></span>${k.now ? `<span class="now">${esc(__("today"))}</span>` : ""}</div>
 					<div class="tv" title="${esc(this.number(k.value, k.fmt, true))}">${esc(this.number(k.value, k.fmt))}</div>
-					<div class="tf"><span class="ts">${k.note ? esc(k.note) : this.change(k)}</span><span class="spk">${spark}</span></div></div>`;
+					<div class="tf"><div class="ts">${about}</div>${spark}</div></div>`;
 			})
 			.join("");
 		this.data.kpis.forEach((k, i) => {
 			const tile = box.children[i];
 			const old = this.values[k.label];
-			if (old === undefined) this.count(tile.querySelector(".tv"), 0, k, 1100);
-			else if (Math.abs(old - k.value) > 1e-6) {
+			if (k.value === null || old === null) this.changes[k.label] = null;
+			else if (old !== undefined && Math.abs(old - k.value) > 1e-6) {
 				this.count(tile.querySelector(".tv"), old, k, 800);
 				const text = (k.value > old ? "+" : "−") + this.number(Math.abs(k.value - old), k.fmt);
 				this.changes[k.label] = { text, title: __("Changed at {0}", [clock()]), at: Date.now() };
@@ -328,14 +340,25 @@ class Dashboard {
 		this.balance();
 	}
 
-	// the last whole month against the one before it
-	change(k) {
-		if (!k.spark) return "";
+	// the figure against the earlier dates
+	compared(k) {
+		const c = change(k.value, k.before, k.good);
+		if (!c) return `<span>${esc(__("Nothing to compare"))}</span>`;
+		if (c.word === "same") return `<span class="pl">${esc(__("No change"))}</span>`;
+		const words = { better: __("better"), worse: __("worse"), more: __("more"), less: __("less") };
+		const pct = c.pct === null ? "" : `${c.pct.toFixed(c.pct < 1 ? 1 : 0)}% `;
+		const title = __("Before: {0}", [this.number(k.before, k.fmt, true)]);
+		return `<span class="pl ${c.tone}" title="${esc(title)}"><i aria-hidden="true">${c.diff > 0 ? "▲" : "▼"}</i> ${pct}${esc(words[c.word])}</span><span class="df">${c.diff > 0 ? "+" : "−"}${esc(this.number(Math.abs(c.diff), k.fmt))}</span>`;
+	}
+
+	// a figure that does not say its dates: its last whole month against the one before, without a verdict
+	months_change(k) {
+		if (!k.spark || !k.route) return "";
 		const [before, last] = k.spark.slice(-3, -1);
-		const months = k.route && this.months();
-		if (!before || !months) return "";
-		const pct = ((last - before) / Math.abs(before)) * 100;
-		return `<span class="${pct >= 0 ? "up" : "dn"}">${pct >= 0 ? "▲" : "▼"} ${Math.abs(pct).toFixed(0)}%</span> ${esc(__("{0} vs {1}", [months[1], months[0]]))}`;
+		if (!(before > 0)) return "";
+		const pct = ((last - before) / before) * 100;
+		const months = this.months();
+		return `<span>${pct >= 0 ? "▲" : "▼"} ${Math.abs(pct).toFixed(0)}% ${esc(__("{0} vs {1}", [months[1], months[0]]))}</span>`;
 	}
 
 	months() {
@@ -367,13 +390,14 @@ class Dashboard {
 		box.style.gridTemplateColumns = `repeat(${fit >= n ? n : Math.ceil(n / Math.ceil(n / fit))}, minmax(0, 1fr))`;
 	}
 
-	spark(values, col) {
-		const [w, h] = [78, 26];
+	// whole months only: the present one is not over, and would always end in a fall
+	spark(months) {
+		const values = months.slice(0, -1);
+		const [w, h] = [72, 24];
 		const max = Math.max(...values, 1);
 		const min = Math.min(...values, 0);
-		const line = values.map((v, i) => `${i ? "L" : "M"}${((i * w) / (values.length - 1 || 1)).toFixed(1)} ${(h - 2 - ((v - min) / (max - min || 1)) * (h - 4)).toFixed(1)}`).join(" ");
-		const id = frappe.utils.get_random(6);
-		return `<svg class="sp" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".45"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs><path d="${line} L${w} ${h} L0 ${h} Z" fill="url(#${id})"/><path d="${line}" fill="none" stroke="${col}" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
+		const points = values.map((v, i) => `${((i * w) / (values.length - 1 || 1)).toFixed(1)},${(h - 2 - ((v - min) / (max - min || 1)) * (h - 4)).toFixed(1)}`).join(" ");
+		return `<svg class="sp" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
 	}
 
 	// the panels
@@ -434,19 +458,16 @@ class Dashboard {
 		p.months.forEach((m, i) => {
 			if ((n - 1 - i) % every === 0) grid += `<text class="ax" x="${x(i)}" y="${H - 8}" text-anchor="middle">${esc(month_short(m))}</text>`;
 		});
-		let defs = "";
 		let marks = "";
 		p.series.forEach((s, si) => {
 			const col = colour(s, si);
-			const id = frappe.utils.get_random(6);
-			defs += `<linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity="${s.bars ? 0.75 : 0.35}"/><stop offset="1" stop-color="${col}" stop-opacity="${s.bars ? 0.25 : 0}"/></linearGradient>`;
 			if (s.bars) {
 				const wide = Math.min((slot * 0.66) / bars.length, 44);
 				const from = -(wide * bars.length) / 2 + bars.indexOf(s) * wide;
 				s.values.forEach((v, i) => {
 					if (!v) return;
 					const [a, b] = [Math.min(y(v), y(0)), Math.abs(y(0) - y(v))];
-					marks += `<rect ${animate ? `class="gb" style="animation-delay:${i * 25}ms"` : ""} x="${x(i) + from}" y="${a}" width="${Math.max(1, wide - 2)}" height="${b}" rx="3" fill="url(#${id})" stroke="${col}" stroke-opacity=".8"/>`;
+					marks += `<rect ${animate ? `class="gb" style="animation-delay:${i * 25}ms"` : ""} x="${x(i) + from}" y="${a}" width="${Math.max(1, wide - 2)}" height="${b}" rx="3" fill="${col}"/>`;
 				});
 				return;
 			}
@@ -456,10 +477,10 @@ class Dashboard {
 				const [qx, qy] = at[i - 1];
 				return `${path} C${(qx + px) / 2} ${qy} ${(qx + px) / 2} ${py} ${px} ${py}`;
 			}, "");
-			marks += `<path ${animate ? 'class="in"' : ""} d="${line} L${x(n - 1)} ${y(0)} L${x(0)} ${y(0)} Z" fill="url(#${id})"/><path class="ln ${animate ? "draw" : ""}" d="${line}" fill="none" stroke="${col}" stroke-width="2.4" style="--g:${col}"/>`;
+			marks += `<path d="${line}" fill="none" stroke="${col}" stroke-width="2"/>`;
 			marks += at.map(([px, py]) => `<circle class="pnt" cx="${px}" cy="${py}" r="${small ? 2.2 : 2.8}" stroke="${col}" stroke-width="1.6"/>`).join("");
 		});
-		box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(p.title)}"><defs>${defs}</defs>${grid}${marks}<line class="vl" y1="${top}" y2="${H - bottom}" opacity="0"/><rect class="ov" x="${left}" y="${top}" width="${W - left - right}" height="${H - top - bottom}" fill="transparent"/></svg><div class="tip"></div>`;
+		box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(p.title)}">${grid}${marks}<line class="vl" y1="${top}" y2="${H - bottom}" opacity="0"/><rect class="ov" x="${left}" y="${top}" width="${W - left - right}" height="${H - top - bottom}" fill="transparent"/></svg><div class="tip"></div>`;
 		this.hover(box, p, { W, H, left, slot, x, y, n, bars: bars.length });
 	}
 
@@ -522,7 +543,7 @@ class Dashboard {
 				const share = (Math.max(item.value, 0) / whole) * round;
 				const long = Math.max(share - (p.items.length > 1 ? 2 : 0), 0.1);
 				const grow = quiet ? "" : `<animate attributeName="stroke-dasharray" from="0 ${round}" to="${long} ${round - long}" dur="1s" fill="freeze"/>`;
-				const out = `<circle class="sg" data-i="${i}" cx="75" cy="75" r="58" fill="none" stroke="${colour(item, i)}" stroke-width="16" stroke-dasharray="${long} ${round - long}" stroke-dashoffset="${-gone}" transform="rotate(-90 75 75)" style="--g:${colour(item, i)}">${grow}</circle>`;
+				const out = `<circle class="sg" data-i="${i}" cx="75" cy="75" r="58" fill="none" stroke="${colour(item, i)}" stroke-width="16" stroke-dasharray="${long} ${round - long}" stroke-dashoffset="${-gone}" transform="rotate(-90 75 75)">${grow}</circle>`;
 				gone += share;
 				return out;
 			})
@@ -568,7 +589,7 @@ class Dashboard {
 			.map((item, i) => {
 				const width = Math.max(0, (item.value / max) * 100).toFixed(1);
 				const share = p.total > 0 && p.fmt !== "pct" ? `<small>${((item.value / p.total) * 100).toFixed(0)}%</small>` : "";
-				return `<div ${this.to(item.route, "bi")} title="${esc(item.label)}: ${esc(this.number(item.value, p.fmt, true))}"><div class="bl"><span><em>${i + 1}</em>${esc(item.label)}</span><b>${esc(this.number(item.value, p.fmt))}${share}</b></div><div class="bt"><div class="bf" data-w="${width}" style="width:${quiet ? width : 0}%;background:linear-gradient(90deg,${PALETTE[i % PALETTE.length]},${PALETTE[(i + 1) % PALETTE.length]})"></div></div></div>`;
+				return `<div ${this.to(item.route, "bi")} title="${esc(item.label)}: ${esc(this.number(item.value, p.fmt, true))}"><div class="bl"><span><em>${i + 1}</em>${esc(item.label)}</span><b>${esc(this.number(item.value, p.fmt))}${share}</b></div><div class="bt"><div class="bf" data-w="${width}" style="width:${quiet ? width : 0}%;"></div></div></div>`;
 			})
 			.join("")}</div>`;
 	}
@@ -579,11 +600,11 @@ class Dashboard {
 		return `<span class="pn"><span>${esc(__("{0} of {1}", [p.items.length, p.count.toLocaleString()]))}</span>${all}</span>`;
 	}
 
-	rows(p, quiet) {
+	rows(p) {
 		return `<div class="ls">${p.items
-			.map((r, i) => {
+			.map((r) => {
 				const value = r.value === undefined ? r.text || "" : this.number(r.value, "money", true);
-				return `<div ${this.to(r.route, `lr ${quiet ? "" : "in"}`)} style="animation-delay:${i * 50}ms"><div><div class="l1">${esc(r.line1)}</div><div class="l2">${esc(r.line2)}</div></div><div class="lv">${esc(value)}${r.pill ? `<br><span class="pill">${esc(r.pill)}</span>` : ""}</div></div>`;
+				return `<div ${this.to(r.route, "lr")}><div><div class="l1">${esc(r.line1)}</div><div class="l2">${esc(r.line2)}</div></div><div class="lv">${esc(value)}${r.pill ? `<br><span class="pill">${esc(r.pill)}</span>` : ""}</div></div>`;
 			})
 			.join("")}</div>`;
 	}
