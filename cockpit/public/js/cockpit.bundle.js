@@ -98,6 +98,7 @@ class Dashboard {
 					e.preventDefault();
 					this.click(e);
 				}
+				if (e.key === "Escape" && this.cause && e.target.closest(".why, .wy")) this.why_close();
 			},
 			{ signal }
 		);
@@ -142,7 +143,7 @@ class Dashboard {
 		this.el.classList.add("busy");
 		let data;
 		try {
-			data = await this.ask(fresh);
+			data = await this.ask("get", { key: this.key, ...this.chosen(), fresh });
 			this.failed = false;
 		} catch {
 			this.failed = true;
@@ -159,23 +160,21 @@ class Dashboard {
 		if (!data) return this.host.closest(".widget")?.classList.add("hidden");
 		const about = (d) => JSON.stringify([d.company, d.period]);
 		const same = this.data && about(this.data) === about(data);
-		if (!same) [this.values, this.changes] = [{}, {}];
+		if (!same) [this.values, this.changes, this.cause] = [{}, {}, null];
 		this.data = data;
 		this.draw(Boolean(same));
 	}
 
-	async ask(fresh) {
+	chosen() {
+		return { company: kept.get("company", "") || null, period: kept.get("period", "") || null, compare: kept.get("compare", "") || null };
+	}
+
+	async ask(method, args) {
 		// not frappe.call: a figure that fails every minute must not open a message every minute
-		const response = await fetch("/api/method/cockpit.api.get", {
+		const response = await fetch(`/api/method/cockpit.api.${method}`, {
 			method: "POST",
 			headers: { "Content-Type": "application/json", Accept: "application/json", "X-Frappe-CSRF-Token": frappe.csrf_token },
-			body: JSON.stringify({
-				key: this.key,
-				company: kept.get("company", "") || null,
-				period: kept.get("period", "") || null,
-				compare: kept.get("compare", "") || null,
-				fresh,
-			}),
+			body: JSON.stringify(args),
 		});
 		if (!response.ok) throw new Error(response.status);
 		return (await response.json()).message;
@@ -190,6 +189,9 @@ class Dashboard {
 			const where = { key: this.key, figure: doing.dataset.figure, company: this.data.company, period: this.data.period?.choice };
 			return target_form(where, month_long, () => this.load());
 		}
+		if (doing?.dataset.do === "why") return this.cause?.figure === doing.dataset.figure ? this.why_close() : this.why(doing.dataset.figure);
+		if (doing?.dataset.do === "by") return this.why(this.cause.figure, doing.dataset.by);
+		if (doing?.dataset.do === "close") return this.why_close();
 		const to = e.target.closest("[data-to]");
 		if (to) this.open(this.routes[to.dataset.to]);
 	}
@@ -239,6 +241,7 @@ class Dashboard {
 		this.$(".warn").hidden = !d.warning;
 		this.$(".warn").textContent = d.warning || "";
 		this.kpis(quiet);
+		this.why_again();
 		const top = [d.trend, d.donut].filter(Boolean);
 		const n = d.panels.length;
 		this.$(".body").innerHTML =
@@ -273,7 +276,7 @@ class Dashboard {
 					<div class="live"><span class="dot"></span><span class="st"></span>
 					${button("refresh", __("Refresh now"), ICONS.refresh)}<button type="button" class="ib ap" data-do="auto"></button>
 					${boot().manager ? button("settings", __("Dashboards: where and for whom"), ICONS.gear) : ""}</div></div></div>
-			<div class="warn" hidden></div><div class="kp"></div><div class="body"></div>`;
+			<div class="warn" hidden></div><div class="kp"></div><div class="why" hidden></div><div class="body"></div>`;
 	}
 
 	company() {
@@ -324,10 +327,13 @@ class Dashboard {
 				const set = k.target ? __("Change the target of {0}", [k.label]) : __("Set a target for {0}", [k.label]);
 				// beside the tile, not in it: a button within a button cannot be reached by a screen reader
 				const button = k.can_target ? `<button type="button" class="tg" data-do="target" data-figure="${esc(k.figure)}" title="${esc(set)}" aria-label="${esc(set)}">${ICONS.target}</button>` : "";
+				const ask = __("Why did {0} change?", [k.label]);
+				const open = this.cause?.figure === k.figure;
+				const why = k.why ? `<button type="button" class="wy" data-do="why" data-figure="${esc(k.figure)}" aria-expanded="${open}" aria-label="${esc(ask)}" title="${esc(ask)}">${esc(__("Why?"))}</button>` : "";
 				return `<div class="tw ${button ? "can" : ""}"><div ${this.to(k.route, "t")}>
 					<div class="tl"><span class="lb">${esc(k.label)}</span><span class="bd"></span>${k.now ? `<span class="now">${esc(__("today"))}</span>` : ""}</div>
 					<div class="tv" title="${esc(this.number(k.value, k.fmt, true))}">${esc(this.number(k.value, k.fmt))}</div>
-					<div class="tf"><div class="ts">${about}</div>${spark}</div>${this.target(k)}</div>${button}</div>`;
+					<div class="tf"><div class="ts">${about}</div>${spark}</div>${this.target(k)}</div>${button}${why}</div>`;
 			})
 			.join("");
 		this.data.kpis.forEach((k, i) => {
@@ -436,6 +442,102 @@ class Dashboard {
 		const min = Math.min(...values, 0);
 		const points = values.map((v, i) => `${((i * w) / (values.length - 1 || 1)).toFixed(1)},${(h - 2 - ((v - min) / (max - min || 1)) * (h - 4)).toFixed(1)}`).join(" ");
 		return `<svg class="sp" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true"><polyline points="${points}" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>`;
+	}
+
+	// what moved a figure
+
+	tile(figure) {
+		return this.data.kpis.find((k) => k.figure === figure);
+	}
+
+	async why(figure, by) {
+		// the old causes stay until the new ones are there, also through a refresh
+		const old = this.cause?.figure === figure ? this.cause : null;
+		const cause = (this.cause = { figure, by: by || old?.by || null, found: old?.found });
+		this.why_marks();
+		const box = this.$(".why");
+		box.hidden = false;
+		if (!cause.found) box.innerHTML = `<section class="p"><div class="em">${esc(__("Adding up…"))}</div></section>`;
+		let found = null;
+		try {
+			const { company, period } = this.data;
+			found = await this.ask("why", { key: this.key, figure, by: cause.by, company, period: period?.choice, compare: period?.compare });
+		} catch {
+			// said below
+		}
+		if (this.cause !== cause) return; // closed, or another one was asked for meanwhile
+		Object.assign(cause, { found, by: found?.by || cause.by });
+		this.why_draw();
+		const focus = by ? box.querySelector('[aria-pressed="true"]') : box.querySelector(".pt");
+		focus?.focus({ preventScroll: true });
+		box.scrollIntoView({ block: "nearest" });
+		// the causes are newer than the tile: bring it up to them
+		const k = this.tile(figure);
+		if (found && k && Math.abs(k.value - k.before - found.change) >= 0.005) this.load();
+	}
+
+	why_marks() {
+		this.root.querySelectorAll(".wy").forEach((b) => b.setAttribute("aria-expanded", b.dataset.figure === this.cause?.figure));
+	}
+
+	why_close() {
+		const { figure } = this.cause;
+		this.cause = null;
+		this.$(".why").hidden = true;
+		this.why_marks();
+		[...this.root.querySelectorAll(".wy")].find((b) => b.dataset.figure === figure)?.focus();
+	}
+
+	// after a refresh: the panel stays, and is worked out again only when its tile says another change
+	why_again() {
+		const { cause } = this;
+		const k = cause && this.tile(cause.figure);
+		if (!k?.why) {
+			this.cause = null;
+			this.$(".why").hidden = true;
+			this.why_marks();
+			return;
+		}
+		if (!cause.found) return;
+		this.why_draw(); // the routes are counted anew with every drawing
+		if (Math.abs(k.value - k.before - cause.found.change) < 0.005) return;
+		const { company, period } = this.data;
+		this.ask("why", { key: this.key, figure: cause.figure, by: cause.by, company, period: period?.choice, compare: period?.compare })
+			.then((found) => {
+				if (this.cause !== cause) return;
+				cause.found = found;
+				this.why_draw();
+			})
+			.catch(() => {}); // the last causes stay, as the figures do
+	}
+
+	why_draw() {
+		const { found: f } = this.cause;
+		const box = this.$(".why");
+		// what has the focus keeps it, at the same place
+		const places = ".pt, button, .wr[data-to]";
+		const held = [...box.querySelectorAll(places)].indexOf(this.root.activeElement);
+		const button = `<button type="button" class="ib" data-do="close" title="${esc(__("Close"))}" aria-label="${esc(__("Close"))}">✕</button>`;
+		if (!f) {
+			box.innerHTML = `<section class="p"><div class="ph"><span class="pt" tabindex="-1">${esc(__("The causes could not be loaded."))}</span>${button}</div></section>`;
+			return;
+		}
+		const sign = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${this.number(Math.abs(v), f.fmt)}`;
+		const full = (v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${this.number(Math.abs(v), f.fmt, true)}`;
+		const amount = (v) => `<b class="df" title="${esc(full(v))}">${esc(sign(v))}</b>`;
+		const member = (m) => `<div ${this.to(m.route, "wr")}><span title="${esc(m.label)}">${esc(m.label)}</span>${amount(m.value)}</div>`;
+		const side = (title, list) => `<div class="wc"><div class="wh">${esc(title)}</div>${list.map(member).join("") || `<div class="wn">${esc(__("Nothing"))}</div>`}</div>`;
+		// less than that is rounding
+		const row = (label, v, more = "") => (Math.abs(v) >= 0.05 || more ? `<div class="wr flat ${more}"><span>${esc(label)}</span>${amount(v)}</div>` : "");
+		const size = this.number(Math.abs(f.change), f.fmt);
+		const title = f.change > 0 ? __("Why {0} rose by {1}", [f.label, size]) : f.change < 0 ? __("Why {0} fell by {1}", [f.label, size]) : __("{0} did not change", [f.label]);
+		const tabs = f.dimensions.map((d) => `<button type="button" class="ib by" data-do="by" data-by="${esc(d.by)}" aria-pressed="${d.by === f.by}">${esc(d.label)}</button>`).join("");
+		box.innerHTML = `<section class="p" aria-label="${esc(title)}"><div class="ph"><span class="pt" role="heading" aria-level="3" tabindex="-1">${esc(title)}</span><span class="wb">${tabs}${button}</span></div>
+			<div class="wg">${side(__("Pushed it up"), f.up)}${side(__("Pulled it down"), f.down)}</div>
+			<div class="ws">${row(__("Taxes and charges"), f.taxes)}${row(__("All others"), f.others)}${row(__("Total"), f.change, "wt")}</div>
+			${f.by === "item" ? `<div class="wn">${esc(__("The amounts are those of the lines, before tax. The list shows the whole documents that contain the item."))}</div>` : ""}</section>`;
+		const all = box.querySelectorAll(places);
+		if (held >= 0) all[Math.min(held, all.length - 1)].focus({ preventScroll: true });
 	}
 
 	// the panels

@@ -70,6 +70,7 @@ def people(b) -> dict:
 				color=GREEN,
 				date="date_of_joining",
 				key="joined",
+				why=("designation", "branch"),
 			),
 			b.kpi(
 				_("Left"),
@@ -80,6 +81,7 @@ def people(b) -> dict:
 				date="relieving_date",
 				good="down",
 				key="left",
+				why=("designation", "branch"),
 			),
 			b.kpi(
 				_("Average tenure"),
@@ -297,6 +299,7 @@ def leave(b) -> dict:
 				spark="from_date",
 				date="from_date",
 				key="leave_applications",
+				why=("department", "branch"),
 			),
 			b.kpi(
 				_("Days taken"),
@@ -308,6 +311,7 @@ def leave(b) -> dict:
 				fmt="days",
 				date="from_date",
 				key="leave_days",
+				why=("department", "branch"),
 			),
 			requests(b),
 			on_leave_today(b),
@@ -402,6 +406,7 @@ def payroll(b) -> dict:
 				spark="start_date",
 				date="start_date",
 				key="gross_pay",
+				why=("department", "branch"),
 			),
 			b.kpi(
 				_("Slips not submitted"),
@@ -487,6 +492,7 @@ def expense(b) -> dict:
 				spark="posting_date",
 				date="posting_date",
 				key="claims_approved",
+				why=("department", "branch"),
 			),
 			b.kpi(
 				_("Approved, not fully paid"),
@@ -658,6 +664,7 @@ def performance(b) -> dict:
 				note=many(b, _("{0} not submitted"), "Appraisal", {"docstatus": 0}),
 				date="end_date",
 				key="appraisals",
+				why=("department",),
 			),
 			b.kpi(
 				_("Average final score"),

@@ -26,23 +26,19 @@ def _tax(b, doctype, filters) -> dict | None:
 	filters = {**filters, "posting_date": b.last_12_months}
 	if b.total(doctype, filters) is None:
 		return None
-	lines = b.masked(f"{doctype} Item", parent=doctype)
-	hidden = b.masked(doctype)
-	if hidden & {"posting_date", "company"} or lines.intersection(f"{tax}_amount" for tax in TAXES):
+	amounts = [f"{tax}_amount" for tax in TAXES]
+	if not b.readable(doctype, "posting_date", "company") or not b.readable(
+		f"{doctype} Item", *amounts, parent=doctype
+	):
 		return None
-	allowed = frappe.get_list(
-		doctype, filters=b.scope(doctype, filters), pluck="name", order_by=None, limit=0, run=False
-	)
 	sums = ", ".join(f"sum(line.{tax}_amount) as {tax}" for tax in TAXES)
-	query = f"""select doc.company, year(doc.posting_date) as y, month(doc.posting_date) as m, {sums}
-		from `tab{doctype} Item` line join `tab{doctype}` doc on doc.name = line.parent
-		where line.parent in (select name from ({allowed}) seen) group by doc.company, y, m"""
-	rows = b.shared.read(query, lambda: frappe.db.sql(query, as_dict=True), share=not (hidden or lines))
+	dates = "year(doc.posting_date) as y, month(doc.posting_date) as m"
+	rows = b.lines(doctype, filters, f"{dates}, {sums}", "y, m")
 	out = {month: dict.fromkeys(TAXES, 0.0) for month in b.months()}
 	for row in rows:
 		month = out[f"{cint(row.y)}-{cint(row.m):02d}"]
 		for tax in TAXES:
-			month[tax] += flt(row[tax]) * (b.rates[row.company] if b.rates else 1)
+			month[tax] += flt(row[tax])
 	return out
 
 

@@ -61,6 +61,25 @@ def _period(board) -> dict:
 
 @frappe.whitelist()
 @frappe.read_only()
+def why(
+	key: str,
+	figure: str,
+	by: str | None = None,
+	company: str | None = None,
+	period: str | None = None,
+	compare: str | None = None,
+) -> dict:
+	"""What moved a figure, by one of the dimensions on its tile; the first one when `by` is not among them."""
+	board, tile = _tile(key, figure, company, period, compare)
+	if not (tile and tile.get("why")):
+		raise frappe.PermissionError(_("Nothing can be said about this figure."))
+	cause = board.causes[figure]
+	by = by if by in cause.dimensions else cause.dimensions[0]
+	return {"label": tile["label"], "fmt": tile["fmt"], "by": by, "dimensions": tile["why"], **cause.why(by)}
+
+
+@frappe.whitelist()
+@frappe.read_only()
 def target(key: str, figure: str, company: str | None = None, period: str | None = None) -> dict:
 	"""What the form shows: the target of a figure, in the financial year of the chosen period."""
 	board, tile, steady = _figure(key, figure, company, period)
@@ -127,15 +146,23 @@ def remove_target(key: str, figure: str, company: str | None = None, period: str
 
 def _figure(key, figure, company, period) -> tuple:
 	"""The board, the tile and the kind of its target, if this reader sees the figure and may set a target for it."""
+	board, tile = _tile(key, figure, company, period)
+	if not (tile and tile.get("can_target")):
+		raise frappe.PermissionError(_("You cannot set a target for this figure."))
+	return board, tile, tile["steady"]
+
+
+def _tile(key, figure, company, period, compare=None) -> tuple:
+	"""The board and the tile of a figure as this reader sees it; None for what is not there."""
 	entry = for_reader().get(key)
-	if entry:
-		board = Board(company, period)
-		# the board takes another company when this one is not for the reader
-		if (company or board.selected) == board.selected:
-			for tile in frappe.get_attr(entry["make"])(board).get("kpis", []):
-				if tile and tile.get("figure") == figure and tile.get("can_target"):
-					return board, tile, tile["steady"]
-	raise frappe.PermissionError(_("You cannot set a target for this figure."))
+	if not entry:
+		return None, None
+	board = Board(company, period, compare)
+	# the board takes another company when this one is not for the reader
+	if company and company != board.selected:
+		return None, None
+	tiles = frappe.get_attr(entry["make"])(board).get("kpis", [])
+	return board, next((t for t in tiles if t and t.get("figure") == figure), None)
 
 
 def _target_name(board, figure, steady) -> str | None:

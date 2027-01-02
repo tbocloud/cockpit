@@ -66,6 +66,7 @@ def revenue(b, label, **more):
 		good="up",
 		**more,
 		key="revenue",
+		why=("customer", "item", "branch"),
 	)
 
 
@@ -81,6 +82,7 @@ def spend(b, label, **more):
 		date="posting_date",
 		**more,
 		key="spend",
+		why=("supplier", "item", "branch"),
 	)
 
 
@@ -96,6 +98,7 @@ def collected(b):
 		date="posting_date",
 		good="up",
 		key="cash_collected",
+		why=("party", "mode_of_payment", "branch"),
 	)
 
 
@@ -148,6 +151,7 @@ def executive(b) -> dict:
 				date="creation",
 				good="up",
 				key="new_leads",
+				why=("utm_source", "lead_owner"),
 			),
 			b.kpi(
 				_("Active employees"),
@@ -341,6 +345,7 @@ def cash(b) -> dict:
 				spark="posting_date",
 				date="posting_date",
 				key="paid_out",
+				why=("party", "mode_of_payment", "branch"),
 			),
 			b.kpi(
 				_("Net cash flow"),
@@ -370,6 +375,7 @@ def cash(b) -> dict:
 				color=VIOLET,
 				date="posting_date",
 				key="payments",
+				why=("party", "mode_of_payment", "branch"),
 			),
 		],
 		"trend": b.trend(
@@ -483,6 +489,7 @@ def sales(b) -> dict:
 				date="transaction_date",
 				good="up",
 				key="orders",
+				why=("customer", "item", "branch"),
 			),
 			b.kpi(
 				_("Receivables"),
@@ -571,6 +578,7 @@ def crm(b) -> dict:
 				date="creation",
 				good="up",
 				key="new_leads",
+				why=("utm_source", "lead_owner"),
 			),
 			b.kpi(
 				_("Not answered yet"),
@@ -645,6 +653,7 @@ def procurement(b) -> dict:
 				spark="transaction_date",
 				date="transaction_date",
 				key="ordered",
+				why=("supplier", "item", "branch"),
 			),
 			spend(b, _("Billed")),
 			b.kpi(
@@ -779,6 +788,7 @@ def stock(b) -> dict:
 				date="posting_date",
 				good="up",
 				key="delivered",
+				why=("customer", "item", "branch"),
 			),
 			b.kpi(
 				_("Received"),
@@ -790,6 +800,7 @@ def stock(b) -> dict:
 				note=many(b, _("{0} receipts"), "Purchase Receipt", period),
 				date="posting_date",
 				key="goods_received",
+				why=("supplier", "item", "branch"),
 			),
 		],
 		"trend": b.trend(
@@ -1073,6 +1084,7 @@ def support(b) -> dict:
 				date="opening_date",
 				good="down",
 				key="issues_opened",
+				why=("customer",),
 			),
 			b.kpi(
 				_("Resolved or closed"),

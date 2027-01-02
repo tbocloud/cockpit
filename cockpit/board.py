@@ -21,6 +21,7 @@ from frappe.utils import (
 	nowdate,
 )
 
+from cockpit.causes import Cause
 from cockpit.period import COMPARE, PERIODS, earlier, span, year_start
 from cockpit.shared import Shared
 from cockpit.targets import Targets
@@ -28,6 +29,7 @@ from cockpit.targets import Targets
 ALL = "__all__"
 OWN_FIELDS = frozenset(("name", "owner", "creation", "modified", "modified_by", "docstatus"))
 WITH_ABBR = frozenset(("Department", "Warehouse", "Cost Center", "Account"))
+SUMS = ("v", "cgst", "sgst", "igst")  # the columns of `Board.lines` that are money
 SHARE = 7  # slices of a donut before the rest is "Other"
 
 
@@ -85,6 +87,7 @@ class Board:
 		whose = [company] if company and company != ALL else _every_company()
 		self.dates = span(self.choice, getdate(self.today), year_start(self.today, whose))
 		self.targets = Targets(self)
+		self.causes = {}  # {key of a figure: what can say why it moved}
 		self.before = earlier(self.choice, self.compare, *self.dates)
 
 	@property
@@ -116,6 +119,30 @@ class Board:
 		# an older Frappe 16 does not take the parent, and then calls a masked field of a line masked for everybody
 		of = {"parenttype": parent} if parent and "parenttype" in signature(find).parameters else {}
 		return {df.fieldname for df in find(**of)}
+
+	def readable(self, doctype, *fields, parent=None) -> bool:
+		"""Whether this site has the fields and the reader may see them in full. `parent`: for the lines of a document."""
+		if not frappe.db.exists("DocType", doctype):
+			return False
+		known = set(frappe.get_meta(doctype).get_permitted_fieldnames(parenttype=parent))
+		return not set(fields) - known and not self.masked(doctype, parent).intersection(fields)
+
+	def lines(self, doctype, filters, select, by) -> list:
+		"""Sums over the lines of the documents that the reader may see, in one currency. `select` and `by` are SQL of
+		`line` and `doc`; the sums must be named in `select` as v or as <tax>."""
+		allowed = frappe.get_list(
+			doctype, filters=self.scope(doctype, filters), pluck="name", order_by=None, limit=0, run=False
+		)
+		query = f"""select doc.company, {select}
+			from `tab{doctype} Item` line join `tab{doctype}` doc on doc.name = line.parent
+			where line.parenttype = {frappe.db.escape(doctype)} and line.parent in (select name from ({allowed}) seen)
+			group by doc.company, {by}"""
+		hidden = self.masked(doctype) or self.masked(f"{doctype} Item", doctype)
+		rows = self.shared.read(query, lambda: frappe.db.sql(query, as_dict=True), share=not hidden)
+		if self.rates:
+			for row in rows:
+				row.update({k: flt(v) * self.rates[row.company] for k, v in row.items() if k in SUMS})
+		return rows
 
 	def ask(self, doctype, fields, **how) -> list:
 		"""frappe.get_list, or what the same query gave a moment ago."""
@@ -225,6 +252,7 @@ class Board:
 		compare=True,
 		now=False,
 		key="",
+		why=(),
 	):
 		"""`spark`: a date field; draws the last six months of the same figure. `value`: a figure made elsewhere.
 
@@ -233,7 +261,8 @@ class Board:
 		documents change with age: old quotations have had longer to be won. `now`: says that it is as of today.
 
 		`key`: names the figure, which can then have a target. The same key is the same figure on every dashboard; those
-		of another app start with the app's name."""
+		of another app start with the app's name. `why`: the fields by which a compared figure with a key can say what
+		moved it, and "item" for the lines of a document."""
 		rest = filters or {}
 		if date:
 			filters = {**rest, date: self.period}
@@ -265,6 +294,11 @@ class Board:
 			# without a document there is nothing to compare with, nor after a financial year of over 12 months
 			if self.before[1] < self.dates[0] and self.total(doctype, then):
 				out["before"] = value_of(then[date]) if value_of else self.total(doctype, then, field, agg)
+		if key and why and value_of is None and out.get("before") is not None:
+			cause = Cause(self, out, doctype, rest, field, date, agg, why)
+			if cause.dimensions:
+				self.causes[key] = cause
+				out["why"] = cause.named()
 		if spark:
 			rest = {k: v for k, v in rest.items() if k != spark}
 			out["spark"] = self._by_month(doctype, spark, rest, field, 6)

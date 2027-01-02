@@ -37,6 +37,7 @@ def education(b, money=True) -> dict:
 				date="enrollment_date",
 				good="up",
 				key="admissions",
+				why=("program",),
 			),
 			b.kpi(
 				_("Batches and groups"),
