@@ -24,7 +24,7 @@ from frappe.utils import (
 from cockpit.causes import Cause
 from cockpit.period import COMPARE, PERIODS, earlier, span, year_start
 from cockpit.shared import Shared
-from cockpit.targets import Targets
+from cockpit.targets import Targets, is_sum
 
 ALL = "__all__"
 OWN_FIELDS = frozenset(("name", "owner", "creation", "modified", "modified_by", "docstatus"))
@@ -52,13 +52,25 @@ def optional(fn):
 	return run
 
 
+def panel(fn):
+	"""Left out when only some figures are asked for."""
+
+	@wraps(fn)
+	def run(self, *args, **kwargs):
+		return None if self.only is not None else fn(self, *args, **kwargs)
+
+	return run
+
+
 def between(start, end) -> list:
 	return ["between", [str(start), str(end)]]
 
 
 class Board:
-	def __init__(self, company=None, period=None, compare=None, fresh=False):
+	def __init__(self, company=None, period=None, compare=None, fresh=False, only=None):
+		"""`only`: the keys of the figures to make, as of their value and target; nothing else of the dashboard."""
 		self.shared = Shared(fresh)
+		self.only = only
 		self.companies = _companies()
 		names = [c.name for c in self.companies]
 		if company not in names:
@@ -263,6 +275,10 @@ class Board:
 		`key`: names the figure, which can then have a target. The same key is the same figure on every dashboard; those
 		of another app start with the app's name. `why`: the fields by which a compared figure with a key can say what
 		moved it, and "item" for the lines of a document."""
+		if self.only is not None:
+			if key not in self.only:
+				return None
+			spark, compare = "", False
 		rest = filters or {}
 		if date:
 			filters = {**rest, date: self.period}
@@ -286,7 +302,8 @@ class Board:
 		if now:
 			out["now"] = True
 		if key:
-			out.update(figure=key, good=good)
+			kind = "now" if not date else "sum" if is_sum(out["fmt"], agg) else "rate"
+			out.update(figure=key, good=good, kind=kind)
 			out.update(self.targets.about(key, doctype, date, out["fmt"], agg))
 		if date and compare:
 			then = {**rest, date: between(*self.before)}
@@ -316,6 +333,7 @@ class Board:
 			sums[f"{cint(row.y)}-{cint(row.m):02d}"] = flt(row.v, 2)
 		return list(sums.values())
 
+	@panel
 	@optional
 	def series(self, name, doctype, date, filters=None, field=None, color="", bars=False, values=None, n=12):
 		"""One line, or one set of bars, of a trend. `values`: {"2026-01": 5} made elsewhere."""
@@ -371,6 +389,7 @@ class Board:
 				names[name] = next((text.removesuffix(e) for e in ends if text.endswith(e)), text)
 		return names
 
+	@panel
 	@optional
 	def donut(self, title, doctype, by, filters=None, field=None, center="", colors=None, label=None):
 		items = self._items(doctype, by, filters, field, label)
@@ -381,6 +400,7 @@ class Board:
 			items = [*items[:SHARE], {"label": _("Other"), "value": rest, "color": "var(--gray-500)"}]
 		return self._donut(title, items, center, doctype, field)
 
+	@panel
 	@optional
 	def slices(self, title, doctype, parts, field=None, center=""):
 		"""A donut of [(label, filters, colour)]."""
@@ -399,6 +419,7 @@ class Board:
 		fmt = "money" if self.is_money(doctype, field) else "num"
 		return {"kind": "donut", "title": title, "center": center or _("total"), "fmt": fmt, "items": items}
 
+	@panel
 	@optional
 	def bars(self, title, doctype, by, filters=None, field=None, top=8, label=None, fmt=""):
 		items = self._items(doctype, by, filters, field, label)
@@ -426,6 +447,7 @@ class Board:
 		panel = self.bars(title, doctype, "branch", filters, field)
 		return panel if panel and any(i["key"] for i in panel["items"]) else None
 
+	@panel
 	@optional
 	def rows(self, title, doctype, filters, fields, make, order_by, top=6, empty=""):
 		"""The first documents of a list. `make(row)` returns line1, line2, value or text, pill."""

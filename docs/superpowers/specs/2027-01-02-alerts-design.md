@@ -1,6 +1,6 @@
 # Alerts
 
-Design for the release of Cockpit after "Figures you can act on". Date: 2 January 2027. Status: waiting for approval.
+Design for the release of Cockpit after "Figures you can act on". Date: 2 January 2027. Status: approved on 2 January 2027.
 
 Lines marked **(call)** are choices made while writing this, not decisions of the product owner.
 

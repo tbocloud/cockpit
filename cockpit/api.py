@@ -1,7 +1,8 @@
 import frappe
 from frappe import _
-from frappe.utils import add_months, flt
+from frappe.utils import add_months, flt, nowdate
 
+from cockpit import alerts
 from cockpit.board import Board
 from cockpit.cockpit.doctype.cockpit_target.cockpit_target import MONTHS
 from cockpit.registry import for_reader
@@ -30,6 +31,10 @@ def get(
 		names = [c.name for c in board.companies]
 		brand = brand or (board.selected if len(names) == 1 or board.company else "")
 		title = f"{brand} · {title}" if brand else title
+	mine = alerts.of_reader(board.selected)
+	for tile in made.get("kpis", []):
+		if tile and tile.get("figure"):
+			tile["alert"] = tile["figure"] in mine
 	return {
 		"title": title,
 		"subtitle": entry["subtitle"],
@@ -142,6 +147,76 @@ def remove_target(key: str, figure: str, company: str | None = None, period: str
 	board, _tile, steady = _figure(key, figure, company, period)
 	if name := _target_name(board, figure, steady):
 		frappe.delete_doc("Cockpit Target", name, ignore_permissions=True)
+
+
+@frappe.whitelist()
+@frappe.read_only()
+def alert(key: str, figure: str, company: str | None = None) -> dict:
+	"""What the form shows: this reader's own alert for a figure."""
+	board, tile = _watched(key, figure, company)
+	doc = alerts.find(figure, board.selected) or frappe._dict()
+	goal = tile.get("target")
+	return {
+		"label": tile["label"],
+		"fmt": tile["fmt"],
+		"kind": tile["kind"],
+		"company": alerts.company_name(board.selected),
+		"currency": board.currency,
+		"target": {"least": goal["least"]} if goal else None,
+		"exists": bool(doc),
+		"off_target": bool(doc.off_target) if doc else bool(goal),
+		"direction": doc.direction or "",
+		"amount": doc.amount if doc.direction else None,
+		"email": bool(doc.email) if doc else True,
+		**alerts.silent_for(frappe.session.user),
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def set_alert(
+	key: str,
+	figure: str,
+	company: str | None = None,
+	off_target: bool = False,
+	direction: str | None = None,
+	amount: float | None = None,
+	email: bool = False,
+) -> None:
+	board, tile = _watched(key, figure, company)
+	doc = alerts.find(figure, board.selected) or frappe.new_doc("Cockpit Alert")
+	doc.update(
+		{
+			"user": frappe.session.user,
+			"figure": figure,
+			"label": tile["label"],
+			"company": board.selected or "",
+			"dashboard": key,
+			"off_target": off_target,
+			"direction": direction or "",
+			"amount": amount if direction else 0,
+			"currency": board.currency if tile["fmt"] == "money" else "",
+			"email": email,
+			# it starts afresh
+			"since": nowdate(),
+			"told": "{}",
+		}
+	)
+	doc.save(ignore_permissions=True)
+
+
+@frappe.whitelist(methods=["POST"])
+def remove_alert(figure: str, company: str | None = None) -> None:
+	"""Also for a figure that the reader no longer sees."""
+	if doc := alerts.find(figure, company):
+		doc.delete(ignore_permissions=True)
+
+
+def _watched(key, figure, company) -> tuple:
+	"""The board and the tile for this month, which is what an alert looks at."""
+	board, tile = _tile(key, figure, company, "month")
+	if not tile:
+		raise frappe.PermissionError(_("You cannot set an alert for this figure."))
+	return board, tile
 
 
 def _figure(key, figure, company, period) -> tuple:

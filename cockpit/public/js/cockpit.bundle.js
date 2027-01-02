@@ -1,8 +1,10 @@
 // Draws the dashboards on the workspaces. All figures, and what a click on them opens, come from cockpit.api.get.
+import { alert_form } from "./alert_form";
 import { change } from "./change";
 import { ICONS } from "./icons";
 import { against } from "./target";
 import { target_form } from "./target_form";
+import { visit } from "./visit";
 
 // the colours of the desk, which follow its theme
 const PALETTE = ["blue", "green", "amber", "violet", "pink", "teal", "orange", "cyan", "purple", "red"].map((c) => `var(--${c}-500)`);
@@ -53,6 +55,20 @@ const lang = () => (frappe.boot.lang || "en").replace("_", "-");
 // the time so many seconds ago: the age comes from the server, whose clock may differ
 const clock = (age = 0, more) => new Date(Date.now() - age * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", ...more });
 
+// where a message leads to; it arrives in the address, or from the router when the desk is open already
+const page_of = () => location.pathname.split("/").pop();
+const arriving = () => frappe.route_options?.cockpit || new URLSearchParams(location.search).get("cockpit");
+const arrived = () => {
+	// a list would take it for a filter
+	if (frappe.route_options) delete frappe.route_options.cockpit;
+	const url = new URL(location.href);
+	if (!url.searchParams.has("cockpit")) return;
+	url.searchParams.delete("cockpit");
+	history.replaceState(history.state, "", url);
+};
+// one for the page: the router cannot let go of a listener
+frappe.router?.on?.("change", () => window.dispatchEvent(new CustomEvent("cockpit", { detail: "routed" })));
+
 class Dashboard {
 	constructor(root, key) {
 		this.key = key;
@@ -65,6 +81,8 @@ class Dashboard {
 		this.values = {};
 		this.changes = {};
 		this.at = 0;
+		this.page = page_of();
+		this.arrive();
 		this.start();
 	}
 
@@ -87,6 +105,39 @@ class Dashboard {
 		await this.load();
 	}
 
+	// what a message leads to goes before the reader's own choice, which stays as it is
+	arrive() {
+		if (page_of() !== this.page) return false; // the same dashboard on another workspace
+		const to = visit(arriving(), frappe.datetime.get_today());
+		if (to?.key !== this.key) return false;
+		arrived();
+		this.visit = to;
+		return true;
+	}
+
+	// a visit ends when the reader goes elsewhere; back here, their own choice holds again
+	routed() {
+		if (!this.data) return;
+		const here = page_of() === this.page;
+		if (!here && this.visit) [this.visit, this.left] = [null, true];
+		if (this.arrive() || (here && this.left)) {
+			this.left = false;
+			this.load();
+		}
+	}
+
+	show_visit() {
+		const { visit: to } = this;
+		if (!to || to.shown) return;
+		to.shown = true;
+		const i = this.data.kpis.findIndex((k) => k.figure === to.figure);
+		if (i < 0) return;
+		const tile = this.$(".kp").children[i];
+		tile.scrollIntoView({ block: "center" });
+		tile.firstElementChild.focus({ preventScroll: true });
+		if (this.data.kpis[i].why) this.why(to.figure);
+	}
+
 	listen() {
 		this.off = new AbortController();
 		const { signal } = this.off;
@@ -107,6 +158,8 @@ class Dashboard {
 			"cockpit",
 			({ detail }) => {
 				if (detail === "auto") this.status();
+				if (detail === "routed") return this.routed();
+				if (this.visit) delete this.visit[detail]; // chosen by hand now
 				if (["company", "period", "compare"].includes(detail) && this.data) this.load();
 			},
 			{ signal }
@@ -163,10 +216,12 @@ class Dashboard {
 		if (!same) [this.values, this.changes, this.cause] = [{}, {}, null];
 		this.data = data;
 		this.draw(Boolean(same));
+		this.show_visit();
 	}
 
 	chosen() {
-		return { company: kept.get("company", "") || null, period: kept.get("period", "") || null, compare: kept.get("compare", "") || null };
+		const of = (name) => this.visit?.[name] || kept.get(name, "") || null;
+		return { company: of("company"), period: of("period"), compare: kept.get("compare", "") || null };
 	}
 
 	async ask(method, args) {
@@ -189,6 +244,7 @@ class Dashboard {
 			const where = { key: this.key, figure: doing.dataset.figure, company: this.data.company, period: this.data.period?.choice };
 			return target_form(where, month_long, () => this.load());
 		}
+		if (doing?.dataset.do === "alert") return alert_form({ key: this.key, figure: doing.dataset.figure, company: this.data.company }, () => this.load());
 		if (doing?.dataset.do === "why") return this.cause?.figure === doing.dataset.figure ? this.why_close() : this.why(doing.dataset.figure);
 		if (doing?.dataset.do === "by") return this.why(this.cause.figure, doing.dataset.by);
 		if (doing?.dataset.do === "close") return this.why_close();
@@ -327,13 +383,15 @@ class Dashboard {
 				const set = k.target ? __("Change the target of {0}", [k.label]) : __("Set a target for {0}", [k.label]);
 				// beside the tile, not in it: a button within a button cannot be reached by a screen reader
 				const button = k.can_target ? `<button type="button" class="tg" data-do="target" data-figure="${esc(k.figure)}" title="${esc(set)}" aria-label="${esc(set)}">${ICONS.target}</button>` : "";
+				const tell = k.alert ? __("Change your alert for {0}", [k.label]) : __("Set an alert for {0}", [k.label]);
+				const bell = k.figure ? `<button type="button" class="tg al ${k.alert ? "on" : ""}" data-do="alert" data-figure="${esc(k.figure)}" title="${esc(tell)}" aria-label="${esc(tell)}">${ICONS.bell}</button>` : "";
 				const ask = __("Why did {0} change?", [k.label]);
 				const open = this.cause?.figure === k.figure;
 				const why = k.why ? `<button type="button" class="wy" data-do="why" data-figure="${esc(k.figure)}" aria-expanded="${open}" aria-label="${esc(ask)}" title="${esc(ask)}">${esc(__("Why?"))}</button>` : "";
-				return `<div class="tw ${button ? "can" : ""}"><div ${this.to(k.route, "t")}>
+				return `<div class="tw ${button ? "can" : ""} ${bell ? "ring" : ""} ${this.visit?.figure === k.figure && k.figure ? "hit" : ""}"><div ${this.to(k.route, "t")}>
 					<div class="tl"><span class="lb">${esc(k.label)}</span><span class="bd"></span>${k.now ? `<span class="now">${esc(__("today"))}</span>` : ""}</div>
 					<div class="tv" title="${esc(this.number(k.value, k.fmt, true))}">${esc(this.number(k.value, k.fmt))}</div>
-					<div class="tf"><div class="ts">${about}</div>${spark}</div>${this.target(k)}</div>${button}${why}</div>`;
+					<div class="tf"><div class="ts">${about}</div>${spark}</div>${this.target(k)}</div>${button}${bell}${why}</div>`;
 			})
 			.join("");
 		this.data.kpis.forEach((k, i) => {

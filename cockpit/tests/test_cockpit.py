@@ -38,6 +38,8 @@ class CockpitCase(IntegrationTestCase):
 
 	def raw(self, doctype, **values):
 		"""A row without the document's own checks: only the counting is tested here."""
+		if not frappe.db.exists("DocType", doctype):
+			return None  # a site without that app
 		doc = frappe.get_doc({"doctype": doctype, "company": self.company, **values})
 		doc.name = frappe.generate_hash(length=12)
 		doc.db_insert()
@@ -409,7 +411,8 @@ class TestWhoSeesWhat(CockpitCase):
 	def test_only_dashboards_whose_documents_the_reader_may_read(self):
 		frappe.set_user(HR)
 		seen = set(registry.for_reader())
-		self.assertTrue({"people", "attendance", "leave", "payroll"} <= seen, seen)
+		hr = {"people", "attendance", "leave", "payroll"}
+		self.assertEqual(seen & hr, hr if frappe.db.exists("DocType", "Salary Slip") else set())
 		self.assertFalse({"finance", "cash", "sales", "gst"} & seen, seen)
 		self.assertIsNone(api.get("finance"))
 		frappe.set_user(NOBODY)
@@ -452,36 +455,36 @@ class TestWhoSeesWhat(CockpitCase):
 
 class TestDesk(CockpitCase):
 	def test_a_dashboard_is_on_top_and_the_workspace_is_unchanged(self):
-		row = frappe.db.get_value("Workspace", "Payroll", ["content", "modified"])
-		page = {"name": "Payroll", "public": 1, "content": row[0]}
-		boot = frappe._dict(workspaces={"pages": [page, {"name": "Payroll", "public": 0, "content": "[]"}]})
+		row = frappe.db.get_value("Workspace", "Selling", ["content", "modified"])
+		page = {"name": "Selling", "public": 1, "content": row[0]}
+		boot = frappe._dict(workspaces={"pages": [page, {"name": "Selling", "public": 0, "content": "[]"}]})
 		desk.extend_bootinfo(boot)
 		desk.extend_bootinfo(boot)
 		blocks = json.loads(page["content"])
-		self.assertEqual(blocks[0]["data"]["custom_block_name"], "Cockpit payroll")
+		self.assertEqual(blocks[0]["data"]["custom_block_name"], "Cockpit sales")
 		self.assertEqual(blocks[1:], json.loads(row[0]))
 		self.assertEqual(boot.workspaces["pages"][1]["content"], "[]")
-		items = desk.get_desktop_page(json.dumps({"name": "Payroll", "title": "Payroll", "public": 1}))[
+		items = desk.get_desktop_page(json.dumps({"name": "Selling", "title": "Selling", "public": 1}))[
 			"custom_blocks"
 		]["items"]
-		self.assertEqual([i.custom_block_name for i in items], ["Cockpit payroll"])
-		self.assertEqual(frappe.db.get_value("Workspace", "Payroll", ["content", "modified"]), row)
-		frappe.set_user(ACCOUNTS)
-		items = desk.get_desktop_page(json.dumps({"name": "Payroll", "title": "Payroll", "public": 1}))[
+		self.assertEqual([i.custom_block_name for i in items], ["Cockpit sales"])
+		self.assertEqual(frappe.db.get_value("Workspace", "Selling", ["content", "modified"]), row)
+		frappe.set_user(NOBODY)
+		items = desk.get_desktop_page(json.dumps({"name": "Selling", "title": "Selling", "public": 1}))[
 			"custom_blocks"
 		]["items"]
 		self.assertEqual(items, [])
 
 	def test_the_clients_own_dashboard_comes_before_the_standard_one(self):
-		own = registry.dashboard("mine", "Mine", "client_app.x.make", ["Payroll"], ["Salary Slip"])
+		own = registry.dashboard("mine", "Mine", "client_app.x.make", ["Payments"], ["Payment Entry"])
 		hooks = {"cockpit_dashboards": ["cockpit.dashboards.DASHBOARDS", "x"]}
 		get_hooks, get_attr = frappe.get_hooks, frappe.get_attr
 		self.patch(frappe, "get_hooks", lambda h=None, *a, **k: hooks.get(h) or get_hooks(h, *a, **k))
 		self.patch(frappe, "get_attr", lambda p: [own] if p == "x" else get_attr(p))
 		setup.sync()
-		self.assertEqual(registry.placement()["Payroll"], "mine")
+		self.assertEqual(registry.placement()["Payments"], "mine")
 		frappe.db.set_value("Cockpit Dashboard", "mine", "enabled", 0)
-		self.assertEqual(registry.placement()["Payroll"], "payroll")
+		self.assertEqual(registry.placement()["Payments"], "cash")
 
 	def patch(self, where, name, value):
 		old = getattr(where, name)

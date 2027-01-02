@@ -102,6 +102,20 @@ def collected(b):
 	)
 
 
+def late_receivables(b):
+	return b.kpi(
+		_("Overdue receivables"),
+		"clock",
+		"Sales Invoice",
+		overdue(b),
+		"outstanding_amount",
+		color=RED,
+		now=True,
+		good="down",
+		key="overdue_receivables",
+	)
+
+
 def executive(b) -> dict:
 	period = {**DONE, "posting_date": b.period}
 	quotes = {**DONE, "status": "Open"}
@@ -222,6 +236,7 @@ def finance(b) -> dict:
 				now=True,
 				key="receivables",
 			),
+			late_receivables(b),
 			b.kpi(
 				_("Payables"),
 				"clock",
@@ -502,6 +517,7 @@ def sales(b) -> dict:
 				now=True,
 				key="receivables",
 			),
+			late_receivables(b),
 			b.kpi(
 				_("Quote win rate"),
 				"target",

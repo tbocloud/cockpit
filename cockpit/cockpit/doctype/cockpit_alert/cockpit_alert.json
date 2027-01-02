@@ -1,0 +1,154 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2027-01-02 23:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "label",
+  "company",
+  "user",
+  "cb1",
+  "off_target",
+  "direction",
+  "amount",
+  "email",
+  "sb1",
+  "figure",
+  "dashboard",
+  "cb2",
+  "currency",
+  "since",
+  "told"
+ ],
+ "fields": [
+  {
+   "fieldname": "label",
+   "fieldtype": "Data",
+   "label": "Figure",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Data",
+   "label": "Company",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "For",
+   "reqd": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "off_target",
+   "fieldtype": "Check",
+   "label": "Off Its Target",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "direction",
+   "fieldtype": "Select",
+   "label": "Own Amount",
+   "options": "\nAbove\nBelow",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "amount",
+   "fieldtype": "Float",
+   "label": "Amount",
+   "in_list_view": 1,
+   "depends_on": "direction",
+   "read_only": 1
+  },
+  {
+   "fieldname": "email",
+   "fieldtype": "Check",
+   "label": "Also by E-mail",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sb1",
+   "fieldtype": "Section Break",
+   "label": "Details"
+  },
+  {
+   "fieldname": "figure",
+   "fieldtype": "Data",
+   "label": "Key",
+   "reqd": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "dashboard",
+   "fieldtype": "Data",
+   "label": "Dashboard",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Data",
+   "label": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "since",
+   "fieldtype": "Date",
+   "label": "Set On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "told",
+   "fieldtype": "Code",
+   "options": "JSON",
+   "label": "Told",
+   "hidden": 1,
+   "no_copy": 1,
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2027-01-02 23:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Cockpit",
+ "name": "Cockpit Alert",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "delete": 1,
+   "report": 1,
+   "role": "System Manager"
+  },
+  {
+   "read": 1,
+   "delete": 1,
+   "role": "Desk User"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "label"
+}

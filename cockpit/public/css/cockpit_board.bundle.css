@@ -59,8 +59,11 @@ select.ib{background-color:var(--soft);padding-inline:8px;max-width:190px}
 .wr span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wr b{font-weight:500}
 .ws{margin-top:8px;padding-top:6px;border-top:1px solid var(--line)}.wt,.wt b{font-weight:600}
 .wn{color:var(--mu);font-size:12px;padding:5px 6px}
-.can .tl{padding-inline-end:20px}
+.can .tl,.ring .tv{padding-inline-end:20px}
+.tw.hit{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
 .tg{position:absolute;inset-block-start:8px;inset-inline-end:8px;width:24px;height:24px;padding:4px;border:0;border-radius:6px;background:transparent;color:var(--mu)!important;cursor:pointer;opacity:0;transition:opacity .15s}
+.tg.al{inset-block-start:36px}.ring:not(.can) .tg.al{inset-block-start:8px}.ring:not(.can) .tl{padding-inline-end:20px}.ring:not(.can) .tv{padding-inline-end:0}
+.tg.al.on{opacity:1;color:var(--ink)!important}.tg.al.on path{fill:currentColor}
 .tg:hover{background:var(--soft)}.tg svg{display:block;width:16px;height:16px}
 .tw:hover .tg,.tw:focus-within .tg{opacity:1}
 @media(hover:none){.tg{opacity:1}}

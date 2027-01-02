@@ -22,6 +22,12 @@ site without HRMS has no HR dashboards, one without Education has no school dash
   not rates and averages.
 - "Why?" on a compared figure names the customers, suppliers, items, branches and so on that moved it the most. It is plain
   addition: the parts always add up to the change, and each opens its records.
+- The bell on a tile sets an alert for yourself: when this month is 10% or more off the pace of its target, or by an
+  amount of your own. Every morning at 7:00, in the time zone of the site, each alert is checked with the permissions of
+  the person who set it. You are told once, in the bell of the desk and if you like in one e-mail a day, and not again
+  while it stays so. "Behind" is not said before the 8th of a month, and whether a month stayed below an amount is known
+  on the 3rd of the next. It needs the scheduler, and for mails an outgoing e-mail account. Your alerts are in the list
+  **Cockpit Alert**; System Managers can see and remove those of others.
 - The look is the desk's own, in light and dark, with the colours of the site's skin.
 - With several companies there is a company selector. "All companies" converts to one currency at today's rate, and
   is offered only when every rate is known.
@@ -62,7 +68,7 @@ A figure with a `date` follows the period and is compared; `good` is `"up"` or `
 Leave out the comparison (`compare=False`) where the documents change with age, as quotations that are still to be won.
 For a panel use `b.period` as the filter of the date.
 
-With a `key`, such as `key="my_app_bookings"`, the figure can have a target. Begin it with the name of your app, and use
+With a `key`, such as `key="my_app_bookings"`, the figure can have a target and alerts. Begin it with the name of your app, and use
 it only for the same figure. `why=("customer", "branch")` names the fields by which it can say what moved it.
 
 Run `bench migrate`. Where a client's own dashboard and a standard one want the same workspace, the client's own is

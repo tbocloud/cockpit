@@ -14,9 +14,21 @@ override_whitelisted_methods = {"frappe.desk.desktop.get_desktop_page": "cockpit
 cockpit_dashboards = ["cockpit.dashboards.DASHBOARDS"]
 
 # a target names its company; the field is no link, because a site without ERPNext has no companies
-permission_query_conditions = {"Cockpit Target": "cockpit.targets.query_conditions"}
-has_permission = {"Cockpit Target": "cockpit.targets.has_permission"}
-doc_events = {"Company": {"after_rename": "cockpit.targets.rename_company"}}
+permission_query_conditions = {
+	"Cockpit Target": "cockpit.targets.query_conditions",
+	"Cockpit Alert": "cockpit.alerts.query_conditions",
+}
+has_permission = {
+	"Cockpit Target": "cockpit.targets.has_permission",
+	"Cockpit Alert": "cockpit.alerts.has_permission",
+}
+doc_events = {
+	"Company": {"after_rename": ["cockpit.targets.rename_company", "cockpit.alerts.rename_company"]},
+	"User": {"on_trash": "cockpit.alerts.forget_reader"},
+}
+
+# every morning, in the time zone of the site
+scheduler_events = {"cron": {"0 7 * * *": ["cockpit.alerts.check"]}}
 
 after_install = "cockpit.setup.sync"
 after_migrate = ["cockpit.setup.sync"]
