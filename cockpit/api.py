@@ -7,13 +7,19 @@ from cockpit.registry import for_reader
 @frappe.whitelist()
 @frappe.read_only()
 def get(
-	key: str, company: str | None = None, period: str | None = None, compare: str | None = None
+	key: str,
+	company: str | None = None,
+	period: str | None = None,
+	compare: str | None = None,
+	fresh: bool = False,
 ) -> dict | None:
-	"""Everything one dashboard shows; None when it is switched off or not for this reader."""
+	"""Everything one dashboard shows; None when it is switched off or not for this reader.
+
+	`fresh`: read everything from the database, also what was added up a moment ago."""
 	entry = for_reader().get(key)
 	if not entry:
 		return None
-	board = Board(company, period, compare)
+	board = Board(company, period, compare, fresh)
 	made = frappe.get_attr(entry["make"])(board)
 	title = entry["title"]
 	if entry["branded"]:
@@ -28,6 +34,7 @@ def get(
 		"company": board.selected,
 		"currency": board.currency,
 		"period": _period(board) if board.follows else None,
+		"age": board.shared.age,
 		"warning": made.get("warning"),
 		"link": made.get("link"),
 		"kpis": [k for k in made.get("kpis", []) if k],

@@ -1,7 +1,7 @@
 from frappe import _
 from frappe.utils import add_days, flt, getdate
 
-from cockpit.board import between, day, days_late
+from cockpit.board import NotHere, between, day, days_late
 
 # the colours of the desk, which follow its theme
 VIOLET, GREEN, AMBER, RED, BLUE, PINK, TEAL, CYAN, PURPLE, GREY = (
@@ -206,7 +206,7 @@ def finance(b) -> dict:
 				UNPAID,
 				"outstanding_amount",
 				color=RED,
-				note=_("{0} over 90 days").format(b.money(late)),
+				note=_("{0} over 90 days").format(b.money(late)) if late is not None else "",
 				now=True,
 			),
 			b.kpi(
@@ -292,11 +292,12 @@ def cash(b) -> dict:
 	both = {**DONE, "payment_type": ["in", ["Receive", "Pay"]]}
 	period = {**RECEIVED, "posting_date": b.period}
 
-	def inside(dates):
-		return flt(b.total("Payment Entry", {**RECEIVED, "posting_date": dates}, "base_received_amount"))
-
-	def out(dates):
-		return flt(b.total("Payment Entry", {**PAID, "posting_date": dates}, "base_paid_amount"))
+	def net(dates):
+		inside = b.total("Payment Entry", {**RECEIVED, "posting_date": dates}, "base_received_amount")
+		out = b.total("Payment Entry", {**PAID, "posting_date": dates}, "base_paid_amount")
+		if None in (inside, out):
+			raise NotHere("one half of the cash flow")
+		return flt(inside - out, 2)
 
 	return {
 		"kpis": [
@@ -324,7 +325,7 @@ def cash(b) -> dict:
 				"chart",
 				"Payment Entry",
 				both,
-				value=lambda dates: flt(inside(dates) - out(dates), 2),
+				value=net,
 				fmt="money",
 				date="posting_date",
 				good="up",

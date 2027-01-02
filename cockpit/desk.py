@@ -7,6 +7,7 @@ from frappe.desk import desktop
 
 from cockpit.registry import placement
 from cockpit.setup import block_name
+from cockpit.shared import refresh_every
 
 METHOD = "frappe.desk.desktop.get_desktop_page"
 
@@ -14,9 +15,8 @@ METHOD = "frappe.desk.desktop.get_desktop_page"
 def extend_bootinfo(bootinfo):
 	if frappe.session.user == "Guest":
 		return
-	settings = frappe.get_cached_doc("Cockpit Settings")
 	bootinfo.cockpit = {
-		"refresh": max(settings.refresh_every or 60, 30),
+		"refresh": refresh_every(),
 		"manager": "System Manager" in frappe.get_roles(),
 	}
 	places = placement()

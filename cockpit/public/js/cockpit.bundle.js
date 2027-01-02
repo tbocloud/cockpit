@@ -48,7 +48,8 @@ const month_end = (m) => {
 };
 const date_long = (d) => new Date(`${d}T00:00:00`).toLocaleDateString(lang(), { day: "numeric", month: "short", year: "numeric" });
 const lang = () => (frappe.boot.lang || "en").replace("_", "-");
-const clock = (more) => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", ...more });
+// the time so many seconds ago: the age comes from the server, whose clock may differ
+const clock = (age = 0, more) => new Date(Date.now() - age * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", ...more });
 
 class Dashboard {
 	constructor(root, key) {
@@ -132,13 +133,14 @@ class Dashboard {
 		return kept.get("auto", "on") === "off";
 	}
 
-	async load() {
+	// `fresh`: read from the database, not what was added up for somebody a moment ago
+	async load(fresh = false) {
 		const turn = (this.turn = (this.turn || 0) + 1);
 		this.busy = true;
 		this.el.classList.add("busy");
 		let data;
 		try {
-			data = await this.ask();
+			data = await this.ask(fresh);
 			this.failed = false;
 		} catch {
 			this.failed = true;
@@ -160,7 +162,7 @@ class Dashboard {
 		this.draw(Boolean(same));
 	}
 
-	async ask() {
+	async ask(fresh) {
 		// not frappe.call: a figure that fails every minute must not open a message every minute
 		const response = await fetch("/api/method/cockpit.api.get", {
 			method: "POST",
@@ -170,6 +172,7 @@ class Dashboard {
 				company: kept.get("company", "") || null,
 				period: kept.get("period", "") || null,
 				compare: kept.get("compare", "") || null,
+				fresh,
 			}),
 		});
 		if (!response.ok) throw new Error(response.status);
@@ -178,7 +181,7 @@ class Dashboard {
 
 	click(e) {
 		const doing = e.target.closest("[data-do]");
-		if (doing?.dataset.do === "refresh") return this.load();
+		if (doing?.dataset.do === "refresh") return this.load(true);
 		if (doing?.dataset.do === "auto") return kept.set("auto", this.paused ? "on" : "off");
 		if (doing?.dataset.do === "settings") return frappe.set_route("cockpit-dashboard");
 		const to = e.target.closest("[data-to]");
@@ -238,7 +241,7 @@ class Dashboard {
 		this.trends.forEach((p, i) => this.plot(this.root.querySelectorAll(".ch")[i], p, !quiet));
 		this.donuts();
 		if (!quiet) setTimeout(() => this.root.querySelectorAll(".bf").forEach((b) => (b.style.width = `${b.dataset.w}%`)), 60);
-		this.updated = clock();
+		this.updated = clock(this.data.age);
 		this.status();
 	}
 

@@ -1,10 +1,11 @@
 """The figures of a dashboard.
 
 Every figure is a doctype and its filters. It is added up in the database with frappe.get_list from the same
-filters that a click opens, so it always equals that list and follows the reader's own permissions. What the
-reader may not read, or what this site does not have, is left out."""
+filters that a click opens, so it equals that list as of its time and follows the reader's own permissions. What the
+reader may not read or sees masked, or what this site does not have, is left out."""
 
 from functools import wraps
+from inspect import signature
 
 import frappe
 from frappe import _
@@ -21,6 +22,7 @@ from frappe.utils import (
 )
 
 from cockpit.period import COMPARE, PERIODS, earlier, span, year_start
+from cockpit.shared import Shared
 
 ALL = "__all__"
 OWN_FIELDS = frozenset(("name", "owner", "creation", "modified", "modified_by", "docstatus"))
@@ -29,7 +31,7 @@ SHARE = 7  # slices of a donut before the rest is "Other"
 
 
 class NotHere(Exception):
-	"""A doctype or field that this site does not have."""
+	"""A doctype or field that this site does not have, or that is masked for the reader."""
 
 
 def optional(fn):
@@ -52,7 +54,8 @@ def between(start, end) -> list:
 
 
 class Board:
-	def __init__(self, company=None, period=None, compare=None):
+	def __init__(self, company=None, period=None, compare=None, fresh=False):
+		self.shared = Shared(fresh)
 		self.companies = _companies()
 		names = [c.name for c in self.companies]
 		if company not in names:
@@ -89,7 +92,9 @@ class Board:
 
 	# the database
 
-	def check(self, doctype, fields=()):
+	def check(self, doctype, fields=(), shown=()):
+		"""`fields` must exist. `shown` are those whose values reach the screen: Frappe masks by the name of a column,
+		which a sum does not have."""
 		if not frappe.db.exists("DocType", doctype):
 			raise NotHere(doctype)
 		if not frappe.has_permission(doctype, "read"):
@@ -98,7 +103,26 @@ class Board:
 		for field in fields:
 			if field not in OWN_FIELDS and not meta.has_field(field):
 				raise NotHere(f"{doctype}.{field}")
+		if masked := self.masked(doctype).intersection(shown):
+			raise NotHere(f"{doctype}: {masked} masked")
 		return meta
+
+	def masked(self, doctype, parent=None) -> set:
+		"""The fields that this reader sees only in part."""
+		find = frappe.get_meta(doctype).get_masked_fields
+		# an older Frappe 16 does not take the parent, and then calls a masked field of a line masked for everybody
+		of = {"parenttype": parent} if parent and "parenttype" in signature(find).parameters else {}
+		return {df.fieldname for df in find(**of)}
+
+	def ask(self, doctype, fields, **how) -> list:
+		"""frappe.get_list, or what the same query gave a moment ago."""
+		query = frappe.get_list(doctype, fields=fields, run=False, **how)
+		if isinstance(query, list):  # a virtual doctype has no query
+			return query
+		# the same query could give one reader masked values and another the real ones
+		return self.shared.read(
+			(*query.walk(), fields), lambda: query.run(as_dict=True), share=not self.masked(doctype)
+		)
 
 	def scope(self, doctype, filters=None) -> dict:
 		"""The filters and the chosen company."""
@@ -119,10 +143,13 @@ class Board:
 		"""Rows with v, the count or the sum of a field, for each value of `by`: field names, or "month:<date field>"."""
 		dates = [b[6:] for b in by if b.startswith("month:")]
 		names = [b for b in by if not b.startswith("month:")]
-		meta = self.check(doctype, [*(filters or {}), *filter(None, (field, label)), *dates, *names])
+		shown = [*filter(None, (field, label)), *dates, *names]
+		meta = self.check(doctype, [*(filters or {}), *shown], shown)
 		convert = self.rates and self.is_money(doctype, field)
 		if convert and not meta.has_field("company"):
 			raise NotHere(f"{doctype}: money of several currencies and no company to tell them apart")
+		if convert:
+			self.check(doctype, shown=["company"])
 		fields, groups = [*names], [*names]
 		for date in dates:
 			fields += [{"YEAR": date, "as": "y"}, {"MONTH": date, "as": "m"}]
@@ -133,10 +160,10 @@ class Board:
 		fields.append({agg: field, "as": "v"} if field else {"COUNT": "name", "as": "v"})
 		if label:
 			fields.append({"MAX": label, "as": "label"})
-		rows = frappe.get_list(
+		rows = self.ask(
 			doctype,
+			fields,
 			filters=self.scope(doctype, filters),
-			fields=fields,
 			group_by=", ".join(groups) or None,
 			order_by=None,
 			limit=0,
@@ -159,12 +186,15 @@ class Board:
 
 	@optional
 	def list(self, doctype, filters=None, fields=("name",), order_by=None, limit=0) -> list:
-		self.check(doctype, [*(filters or {}), *fields])
-		return frappe.get_list(
-			doctype, filters=self.scope(doctype, filters), fields=[*fields], order_by=order_by, limit=limit
+		self.check(doctype, [*(filters or {}), *fields], fields)
+		return self.ask(
+			doctype, [*fields], filters=self.scope(doctype, filters), order_by=order_by, limit=limit
 		)
 
 	def money(self, value) -> str:
+		"""Empty for None, which the reader may not know."""
+		if value is None:
+			return ""
 		text = fmt_money(flt(value), precision=0, currency=self.currency)
 		return text if text[:1].isalpha() else text.replace(" ", "")
 
@@ -200,7 +230,7 @@ class Board:
 		rest = filters or {}
 		if date:
 			filters = {**rest, date: self.period}
-		self.check(doctype, filters or ())
+		self.check(doctype, filters or (), [field])
 		value_of = value if callable(value) else None
 		if value_of:
 			value = value_of(filters[date])
@@ -286,7 +316,7 @@ class Board:
 			return {}
 		title = frappe.get_meta(df.options).title_field
 		names = {v: v for v in values}
-		if title:
+		if title and title not in self.masked(df.options):
 			found = frappe.get_all(
 				df.options, filters={"name": ["in", values]}, fields=["name", title], as_list=True
 			)

@@ -8,7 +8,10 @@ site without HRMS has no HR dashboards, one without Education has no school dash
 
 - The figures are added up in the database and follow the permissions of the reader.
 - A click on a figure opens exactly the records it counts.
-- The dashboards refresh every minute, and rest while they are off screen.
+- A figure, group or list that shows a field masked for the reader is left out.
+- The dashboards refresh every minute, and rest while they are off screen. What was just added up is shared for that
+  minute with every reader who may see the same records, so many open dashboards cost about as much as one. "Updated"
+  is the time of the oldest figure; "Refresh now" reads everything afresh.
 - One selector for the period: this month, quarter or financial year, or the last whole one. The figures that follow it
   are compared with the same days last year, or with the period before, and say whether that is better or worse.
   Figures such as receivables are as of today and are not compared.

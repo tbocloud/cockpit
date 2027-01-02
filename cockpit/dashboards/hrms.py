@@ -1,7 +1,7 @@
 from frappe import _
 from frappe.utils import add_days, cint, flt, get_first_day, get_last_day, getdate
 
-from cockpit.board import between, day
+from cockpit.board import between, day, optional
 from cockpit.dashboards.erpnext import AMBER, BLUE, CYAN, DONE, GREEN, GREY, PINK, RED, TEAL, VIOLET, many
 
 ACTIVE = {"status": "Active"}
@@ -33,6 +33,7 @@ def people(b) -> dict:
 	staff = b.list(
 		"Employee", ACTIVE, ["name", "employee_name", "designation", "date_of_joining", "date_of_birth"]
 	)
+	known = staff is not None  # not when a field of it is masked for the reader
 	staff, today = staff or [], getdate(b.today)
 	since = [(today - s.date_of_joining).days for s in staff if s.date_of_joining]
 	born = [s for s in staff if s.date_of_birth and s.date_of_birth.month == today.month]
@@ -85,14 +86,18 @@ def people(b) -> dict:
 				value=flt(sum(since) / len(since) / 365.25, 1) if since else 0,
 				color=BLUE,
 				note=_("years, active staff"),
-			),
+			)
+			if known
+			else None,
 			b.kpi(
 				_("Birthdays this month"),
 				"cal",
 				"Employee",
 				{"name": ["in", [s.name for s in born] or [""]]},
 				color=PINK,
-			),
+			)
+			if known
+			else None,
 			requests(b),
 		],
 		"trend": b.trend(
@@ -123,20 +128,28 @@ def people(b) -> dict:
 				],
 				"count": len(parties),
 				"empty": _("No birthday or work anniversary this month."),
-			},
+			}
+			if known
+			else None,
 		],
 	}
 
 
+@optional
+def _marked_days(b, filters) -> int:
+	return len(b.group("Attendance", filters, by=["attendance_date"]))
+
+
 def attendance(b) -> dict:
-	marked = b.list("Attendance", {**DONE, "attendance_date": b.today}, ["employee"]) or []
-	names = [m.employee for m in marked]
+	marked = b.list("Attendance", {**DONE, "attendance_date": b.today}, ["employee"])
+	names = [m.employee for m in marked or []]
 	punches = {"time": between(b.today, b.today)}
 	month = between(add_days(b.today, -29), b.today)
 	used = b.total("Employee Checkin", {"time": between(add_days(b.today, -29), b.today)})
-	came = {p.employee for p in b.list("Employee Checkin", punches, ["employee"]) or []}
+	punched = b.list("Employee Checkin", punches, ["employee"])
+	came = {p.employee for p in punched or []}
 	here = b.total("Attendance", {**PRESENT, "attendance_date": month})
-	days = len(b.group("Attendance", {**PRESENT, "attendance_date": month}, by=["attendance_date"]))
+	days = _marked_days(b, {**PRESENT, "attendance_date": month})
 	return {
 		"kpis": [
 			b.kpi(_("Active employees"), "users", "Employee", ACTIVE, now=True),
@@ -155,7 +168,7 @@ def attendance(b) -> dict:
 				color=TEAL,
 				note=many(b, _("{0} punches"), "Employee Checkin", punches),
 			)
-			if used
+			if used and punched is not None
 			else None,
 			b.kpi(
 				_("Came late today"),
@@ -171,7 +184,9 @@ def attendance(b) -> dict:
 				"Employee",
 				{**ACTIVE, "name": ["not in", names]} if names else ACTIVE,
 				color=RED,
-			),
+			)
+			if marked is not None
+			else None,
 			b.kpi(
 				_("Average presence (30 days)"),
 				"target",
@@ -180,7 +195,9 @@ def attendance(b) -> dict:
 				value=flt(cint(here) / days, 1) if days else 0,
 				color=BLUE,
 				note=_("people per marked day"),
-			),
+			)
+			if days is not None
+			else None,
 			requests(b),
 		],
 		"trend": b.trend(
@@ -338,17 +355,38 @@ def leave(b) -> dict:
 
 def payroll(b) -> dict:
 	last = b.list("Salary Slip", DONE, ["start_date"], "start_date desc", 1)
+	known = last is not None  # not when the month is masked for the reader
 	start = get_first_day(last[0].start_date if last else b.today)
 	month = {**DONE, "start_date": between(start, get_last_day(start))}
 	name = getdate(start).strftime("%B %Y")
 	return {
 		"kpis": [
-			b.kpi(_("Net pay"), "cash", "Salary Slip", month, "base_net_pay", note=name),
-			b.kpi(_("Gross pay"), "chart", "Salary Slip", month, "base_gross_pay", color=VIOLET, note=name),
-			b.kpi(
-				_("Deductions"), "alert", "Salary Slip", month, "base_total_deduction", color=RED, note=name
+			*(
+				[
+					b.kpi(_("Net pay"), "cash", "Salary Slip", month, "base_net_pay", note=name),
+					b.kpi(
+						_("Gross pay"),
+						"chart",
+						"Salary Slip",
+						month,
+						"base_gross_pay",
+						color=VIOLET,
+						note=name,
+					),
+					b.kpi(
+						_("Deductions"),
+						"alert",
+						"Salary Slip",
+						month,
+						"base_total_deduction",
+						color=RED,
+						note=name,
+					),
+					b.kpi(_("Salary slips"), "doc", "Salary Slip", month, color=GREEN, note=name),
+				]
+				if known
+				else []
 			),
-			b.kpi(_("Salary slips"), "doc", "Salary Slip", month, color=GREEN, note=name),
 			b.kpi(
 				_("Gross pay in the period"),
 				"chart",
@@ -411,6 +449,7 @@ def expense(b) -> dict:
 	unpaid = {"docstatus": 1, "status": ["in", ["Unpaid", "Partially Paid"]]}
 	claimed, allowed = "base_total_claimed_amount", "base_total_sanctioned_amount"
 	advances = {"docstatus": 1, "status": ["in", ["Paid", "Partially Paid"]]}
+	paid = b.total("Employee Advance", advances, "base_paid_amount")
 	return {
 		"kpis": [
 			b.kpi(
@@ -448,9 +487,7 @@ def expense(b) -> dict:
 				"Employee Advance",
 				advances,
 				color=VIOLET,
-				note=_("{0} paid out").format(
-					b.money(b.total("Employee Advance", advances, "base_paid_amount"))
-				),
+				note=_("{0} paid out").format(b.money(paid)) if paid is not None else "",
 				now=True,
 			),
 		],

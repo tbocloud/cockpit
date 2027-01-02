@@ -138,16 +138,19 @@ def _not_marked(b, week):
 
 
 @optional
-def _unmarked_classes(b, week) -> list[str]:
+def _unmarked_classes(b, week) -> list[str] | None:
 	"""Classes that have begun and have no register, neither for the class nor for the group that day."""
 	saved = b.group("Student Attendance", week, by=["course_schedule", "student_group", "date"])
 	classes = {r.course_schedule for r in saved if r.course_schedule}
 	days = {(r.student_group, r.date) for r in saved if not r.course_schedule}
 	today, now = getdate(b.today), to_timedelta(nowtime())
 	fields = ["name", "student_group", "schedule_date", "from_time"]
+	planned = b.list("Course Schedule", {"schedule_date": week["date"]}, fields)
+	if planned is None:
+		return None
 	return [
 		r.name
-		for r in b.list("Course Schedule", {"schedule_date": week["date"]}, fields) or []
+		for r in planned
 		if r.name not in classes
 		and (r.student_group, r.schedule_date) not in days
 		and (r.schedule_date < today or (r.from_time is not None and r.from_time <= now))
