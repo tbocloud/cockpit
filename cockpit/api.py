@@ -1,6 +1,9 @@
 import frappe
+from frappe import _
+from frappe.utils import add_months, flt
 
 from cockpit.board import Board
+from cockpit.cockpit.doctype.cockpit_target.cockpit_target import MONTHS
 from cockpit.registry import for_reader
 
 
@@ -54,3 +57,93 @@ def _period(board) -> dict:
 		"from": str(first),
 		"to": str(last),
 	}
+
+
+@frappe.whitelist()
+@frappe.read_only()
+def target(key: str, figure: str, company: str | None = None, period: str | None = None) -> dict:
+	"""What the form shows: the target of a figure, in the financial year of the chosen period."""
+	board, tile, steady = _figure(key, figure, company, period)
+	name = _target_name(board, figure, steady)
+	doc = frappe.get_doc("Cockpit Target", name) if name else frappe._dict()
+	return {
+		"label": tile["label"],
+		"fmt": tile["fmt"],
+		"good": tile["good"],
+		"company": board.selected,
+		"currency": board.currency,
+		"exists": bool(name),
+		"direction": doc.direction or ("At most" if tile["good"] == "down" else "At least"),
+		"amount": doc.amount,
+		"months": None
+		if steady
+		else [
+			{"month": str(add_months(board.targets.year, n))[:7], "amount": flt(doc.get(field))}
+			for n, field in enumerate(MONTHS)
+		],
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def set_target(
+	key: str,
+	figure: str,
+	direction: str,
+	company: str | None = None,
+	period: str | None = None,
+	amount: float | None = None,
+	months: list | str | None = None,
+) -> None:
+	"""`months`: twelve amounts for a figure over a period; `amount` for any other."""
+	board, tile, steady = _figure(key, figure, company, period)
+	months = frappe.parse_json(months)  # frappe.call sends a list as text
+	if direction not in ("At least", "At most") or (not steady and len(months or ()) != len(MONTHS)):
+		frappe.throw(_("The target is not complete."))
+	if tile["good"]:  # more is good or bad by itself
+		direction = "At most" if tile["good"] == "down" else "At least"
+	name = _target_name(board, figure, steady)
+	doc = frappe.get_doc("Cockpit Target", name) if name else frappe.new_doc("Cockpit Target")
+	doc.update(
+		{
+			"figure": figure,
+			"label": tile["label"],
+			"company": board.targets.companies[0],
+			"direction": direction,
+			"year_start": None if steady else board.targets.year,
+		}
+	)
+	doc.update(
+		{"amount": flt(amount)} if steady else {m: flt(v) for m, v in zip(MONTHS, months, strict=True)}
+	)
+	doc.save(ignore_permissions=True)
+
+
+@frappe.whitelist(methods=["POST"])
+def remove_target(key: str, figure: str, company: str | None = None, period: str | None = None) -> None:
+	board, _tile, steady = _figure(key, figure, company, period)
+	if name := _target_name(board, figure, steady):
+		frappe.delete_doc("Cockpit Target", name, ignore_permissions=True)
+
+
+def _figure(key, figure, company, period) -> tuple:
+	"""The board, the tile and the kind of its target, if this reader sees the figure and may set a target for it."""
+	entry = for_reader().get(key)
+	if entry:
+		board = Board(company, period)
+		# the board takes another company when this one is not for the reader
+		if (company or board.selected) == board.selected:
+			for tile in frappe.get_attr(entry["make"])(board).get("kpis", []):
+				if tile and tile.get("figure") == figure and tile.get("can_target"):
+					return board, tile, tile["steady"]
+	raise frappe.PermissionError(_("You cannot set a target for this figure."))
+
+
+def _target_name(board, figure, steady) -> str | None:
+	return frappe.db.get_value(
+		"Cockpit Target",
+		{
+			"figure": figure,
+			"company": board.targets.companies[0],
+			"year_start": ["is", "not set"] if steady else board.targets.year,
+		},
+	)

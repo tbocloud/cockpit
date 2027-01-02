@@ -13,6 +13,11 @@ override_whitelisted_methods = {"frappe.desk.desktop.get_desktop_page": "cockpit
 # Another app adds its own with the same hook; see cockpit/registry.py
 cockpit_dashboards = ["cockpit.dashboards.DASHBOARDS"]
 
+# a target names its company; the field is no link, because a site without ERPNext has no companies
+permission_query_conditions = {"Cockpit Target": "cockpit.targets.query_conditions"}
+has_permission = {"Cockpit Target": "cockpit.targets.has_permission"}
+doc_events = {"Company": {"after_rename": "cockpit.targets.rename_company"}}
+
 after_install = "cockpit.setup.sync"
 after_migrate = ["cockpit.setup.sync"]
 after_app_install = "cockpit.setup.sync"

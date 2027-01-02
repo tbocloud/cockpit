@@ -6,6 +6,7 @@ What the site changed (shown or not, roles, workspaces, words) stays."""
 import frappe
 
 from cockpit.registry import dashboards
+from cockpit.targets import ROLE
 
 HTML = '<div class="tb"><div class="wait"></div></div>'
 SCRIPT = 'frappe.require("cockpit.bundle.js", () => cockpit.mount(root_element, "{key}"));'
@@ -16,6 +17,8 @@ def block_name(key: str) -> str:
 
 
 def sync(app=None):
+	if not frappe.db.exists("Role", ROLE):
+		frappe.new_doc("Role", role_name=ROLE, desk_access=1).insert(ignore_permissions=True)
 	found = dashboards()
 	for key, entry in found.items():
 		_record(key, entry)
@@ -59,5 +62,7 @@ def _remove(key):
 
 
 def before_uninstall():
+	frappe.db.delete("Has Role", {"role": ROLE})
+	frappe.delete_doc("Role", ROLE, ignore_permissions=True, force=True, ignore_missing=True)
 	for key in frappe.get_all("Cockpit Dashboard", pluck="name"):
 		_remove(key)

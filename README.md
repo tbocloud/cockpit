@@ -15,6 +15,11 @@ site without HRMS has no HR dashboards, one without Education has no school dash
 - One selector for the period: this month, quarter or financial year, or the last whole one. The figures that follow it
   are compared with the same days last year, or with the period before, and say whether that is better or worse.
   Figures such as receivables are as of today and are not compared.
+- A figure can have a target: at least, or at most. The tile says how much of it is reached and whether that is on pace.
+  The target button on a tile is there for the role **Cockpit Target Manager** and for System Managers. Figures over a
+  period have twelve monthly amounts for a financial year, others one amount. Only a reader who sees all documents of
+  the company sees its target. "All companies" adds the targets up when every company has one, but
+  not rates and averages.
 - The look is the desk's own, in light and dark, with the colours of the site's skin.
 - With several companies there is a company selector. "All companies" converts to one currency at today's rate, and
   is offered only when every rate is known.
@@ -54,6 +59,9 @@ def rooms(b):
 A figure with a `date` follows the period and is compared; `good` is `"up"` or `"down"` when a rise is good or bad.
 Leave out the comparison (`compare=False`) where the documents change with age, as quotations that are still to be won.
 For a panel use `b.period` as the filter of the date.
+
+With a `key`, such as `key="my_app_bookings"`, the figure can have a target. Begin it with the name of your app, and use
+it only for the same figure.
 
 Run `bench migrate`. Where a client's own dashboard and a standard one want the same workspace, the client's own is
 shown. `cockpit/board.py` has all the pieces: `kpi, trend, series, donut, slices, bars, by_branch, rows, table`.

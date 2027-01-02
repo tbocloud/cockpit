@@ -26,6 +26,7 @@ def requests(b):
 		color=PINK,
 		note=_("waiting for an answer"),
 		now=True,
+		key="leave_requests",
 	)
 
 
@@ -57,7 +58,7 @@ def people(b) -> dict:
 	parties.sort(key=lambda p: (p[0], p[1].employee_name or ""))
 	return {
 		"kpis": [
-			b.kpi(_("Active employees"), "users", "Employee", ACTIVE, now=True),
+			b.kpi(_("Active employees"), "users", "Employee", ACTIVE, now=True, key="active_employees"),
 			b.kpi(
 				_("Present today"), "check", "Attendance", {**PRESENT, "attendance_date": b.today}, color=TEAL
 			),
@@ -68,6 +69,7 @@ def people(b) -> dict:
 				"Employee",
 				color=GREEN,
 				date="date_of_joining",
+				key="joined",
 			),
 			b.kpi(
 				_("Left"),
@@ -77,6 +79,7 @@ def people(b) -> dict:
 				color=RED,
 				date="relieving_date",
 				good="down",
+				key="left",
 			),
 			b.kpi(
 				_("Average tenure"),
@@ -152,7 +155,7 @@ def attendance(b) -> dict:
 	days = _marked_days(b, {**PRESENT, "attendance_date": month})
 	return {
 		"kpis": [
-			b.kpi(_("Active employees"), "users", "Employee", ACTIVE, now=True),
+			b.kpi(_("Active employees"), "users", "Employee", ACTIVE, now=True, key="active_employees"),
 			b.kpi(
 				_("Present today"),
 				"check",
@@ -293,6 +296,7 @@ def leave(b) -> dict:
 				{"docstatus": ["<", 2]},
 				spark="from_date",
 				date="from_date",
+				key="leave_applications",
 			),
 			b.kpi(
 				_("Days taken"),
@@ -303,6 +307,7 @@ def leave(b) -> dict:
 				color=AMBER,
 				fmt="days",
 				date="from_date",
+				key="leave_days",
 			),
 			requests(b),
 			on_leave_today(b),
@@ -396,8 +401,17 @@ def payroll(b) -> dict:
 				color=TEAL,
 				spark="start_date",
 				date="start_date",
+				key="gross_pay",
 			),
-			b.kpi(_("Slips not submitted"), "clock", "Salary Slip", {"docstatus": 0}, color=AMBER, now=True),
+			b.kpi(
+				_("Slips not submitted"),
+				"clock",
+				"Salary Slip",
+				{"docstatus": 0},
+				color=AMBER,
+				now=True,
+				key="draft_salary_slips",
+			),
 		],
 		"trend": b.trend(
 			_("Payroll cost · 12 months"),
@@ -461,6 +475,7 @@ def expense(b) -> dict:
 				color=AMBER,
 				note=many(b, _("{0} claims"), "Expense Claim", waiting),
 				now=True,
+				key="claims_waiting",
 			),
 			b.kpi(
 				_("Approved"),
@@ -471,6 +486,7 @@ def expense(b) -> dict:
 				color=GREEN,
 				spark="posting_date",
 				date="posting_date",
+				key="claims_approved",
 			),
 			b.kpi(
 				_("Approved, not fully paid"),
@@ -480,6 +496,7 @@ def expense(b) -> dict:
 				color=RED,
 				note=b.money(b.total("Expense Claim", unpaid, allowed)),
 				now=True,
+				key="claims_unpaid",
 			),
 			b.kpi(
 				_("Advances not yet claimed"),
@@ -489,6 +506,7 @@ def expense(b) -> dict:
 				color=VIOLET,
 				note=_("{0} paid out").format(b.money(paid)) if paid is not None else "",
 				now=True,
+				key="open_advances",
 			),
 		],
 		"trend": b.trend(
@@ -610,6 +628,7 @@ def performance(b) -> dict:
 				color=VIOLET,
 				note=many(b, _("{0} completed"), "Goal", {"status": "Completed"}),
 				now=True,
+				key="open_goals",
 			),
 			b.kpi(
 				_("Average progress"),
@@ -629,6 +648,7 @@ def performance(b) -> dict:
 				{**going, "end_date": ["<", b.today]},
 				color=RED,
 				now=True,
+				key="late_goals",
 			),
 			b.kpi(
 				_("Appraisals"),
@@ -637,6 +657,7 @@ def performance(b) -> dict:
 				{"docstatus": 1},
 				note=many(b, _("{0} not submitted"), "Appraisal", {"docstatus": 0}),
 				date="end_date",
+				key="appraisals",
 			),
 			b.kpi(
 				_("Average final score"),

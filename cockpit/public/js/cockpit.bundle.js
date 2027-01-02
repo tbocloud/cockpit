@@ -1,6 +1,8 @@
 // Draws the dashboards on the workspaces. All figures, and what a click on them opens, come from cockpit.api.get.
 import { change } from "./change";
 import { ICONS } from "./icons";
+import { against } from "./target";
+import { target_form } from "./target_form";
 
 // the colours of the desk, which follow its theme
 const PALETTE = ["blue", "green", "amber", "violet", "pink", "teal", "orange", "cyan", "purple", "red"].map((c) => `var(--${c}-500)`);
@@ -184,6 +186,10 @@ class Dashboard {
 		if (doing?.dataset.do === "refresh") return this.load(true);
 		if (doing?.dataset.do === "auto") return kept.set("auto", this.paused ? "on" : "off");
 		if (doing?.dataset.do === "settings") return frappe.set_route("cockpit-dashboard");
+		if (doing?.dataset.do === "target") {
+			const where = { key: this.key, figure: doing.dataset.figure, company: this.data.company, period: this.data.period?.choice };
+			return target_form(where, month_long, () => this.load());
+		}
 		const to = e.target.closest("[data-to]");
 		if (to) this.open(this.routes[to.dataset.to]);
 	}
@@ -315,14 +321,17 @@ class Dashboard {
 			.map((k) => {
 				const spark = k.spark ? this.spark(k.spark) : "";
 				const about = [k.compared ? this.compared(k) : "", k.note ? `<span>${esc(k.note)}</span>` : k.compared ? "" : this.months_change(k)].join("");
-				return `<div ${this.to(k.route, "t")}>
+				const set = k.target ? __("Change the target of {0}", [k.label]) : __("Set a target for {0}", [k.label]);
+				// beside the tile, not in it: a button within a button cannot be reached by a screen reader
+				const button = k.can_target ? `<button type="button" class="tg" data-do="target" data-figure="${esc(k.figure)}" title="${esc(set)}" aria-label="${esc(set)}">${ICONS.target}</button>` : "";
+				return `<div class="tw ${button ? "can" : ""}"><div ${this.to(k.route, "t")}>
 					<div class="tl"><span class="lb">${esc(k.label)}</span><span class="bd"></span>${k.now ? `<span class="now">${esc(__("today"))}</span>` : ""}</div>
 					<div class="tv" title="${esc(this.number(k.value, k.fmt, true))}">${esc(this.number(k.value, k.fmt))}</div>
-					<div class="tf"><div class="ts">${about}</div>${spark}</div></div>`;
+					<div class="tf"><div class="ts">${about}</div>${spark}</div>${this.target(k)}</div>${button}</div>`;
 			})
 			.join("");
 		this.data.kpis.forEach((k, i) => {
-			const tile = box.children[i];
+			const tile = box.children[i].firstElementChild;
 			const old = this.values[k.label];
 			if (k.value === null || old === null) this.changes[k.label] = null;
 			else if (old !== undefined && Math.abs(old - k.value) > 1e-6) {
@@ -352,6 +361,32 @@ class Dashboard {
 		const pct = c.pct === null ? "" : `${c.pct.toFixed(c.pct < 1 ? 1 : 0)}% `;
 		const title = __("Before: {0}", [this.number(k.before, k.fmt, true)]);
 		return `<span class="pl ${c.tone}" title="${esc(title)}"><i aria-hidden="true">${c.diff > 0 ? "▲" : "▼"}</i> ${pct}${esc(words[c.word])}</span><span class="df">${c.diff > 0 ? "+" : "−"}${esc(this.number(Math.abs(c.diff), k.fmt))}</span>`;
+	}
+
+	// the figure against its target: a bar, with a mark where it should be by now
+	target(k) {
+		const a = against(k.value, k.target);
+		if (!a) return "";
+		// the pace of a count falls between two whole numbers
+		const left = this.number(k.fmt === "num" && a.left ? Math.max(Math.round(a.left), 1) : a.left, k.fmt);
+		const words = {
+			reached: __("Target reached"),
+			missed: __("Missed by {0}", [left]),
+			short: __("{0} short", [left]),
+			over: __("{0} over the limit", [left]),
+			kept: __("Limit kept"),
+			below: __("{0} below the limit", [left]),
+			on_pace: __("On pace"),
+			ahead: __("{0} ahead of pace", [left]),
+			behind: __("{0} behind pace", [left]),
+		};
+		const limit = !k.target.least;
+		if (limit) Object.assign(words, { ahead: __("{0} above pace", [left]), behind: __("{0} below pace", [left]) });
+		const of = [`${a.pct.toFixed(0)}%`, this.number(k.target.amount, k.fmt)];
+		const wide = (pct) => Math.min(Math.max(pct, 0), 100).toFixed(1);
+		const mark = a.mark === null ? "" : `<i style="inset-inline-start:${wide(a.mark)}%"></i>`;
+		return `<div class="ta ${a.tone}" title="${esc(this.number(k.target.amount, k.fmt, true))}"><div class="tb2" aria-hidden="true"><b style="width:${wide(a.pct)}%"></b>${mark}</div>
+			<div class="tx"><span>${esc(limit ? __("{0} of the limit of {1}", of) : __("{0} of {1}", of))}</span><span class="tv2">${esc(words[a.word])}</span></div></div>`;
 	}
 
 	// a figure that does not say its dates: its last whole month against the one before, without a verdict

@@ -106,7 +106,7 @@ jobs:
           CI: 'Yes'
 
       - name: Run Tests of the Screen
-        run: node --test cockpit/tests/test_change.mjs
+        run: node --test cockpit/tests/*.mjs
 
       - name: Run Tests
         working-directory: /home/runner/frappe-bench

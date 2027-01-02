@@ -297,6 +297,7 @@ def uae_vat(b) -> dict:
 				tax,
 				spark="posting_date",
 				date="posting_date",
+				key="tax_on_sales",
 			),
 			b.kpi(
 				_("Input VAT"),
@@ -307,6 +308,7 @@ def uae_vat(b) -> dict:
 				color=BLUE,
 				spark="posting_date",
 				date="posting_date",
+				key="tax_on_purchases",
 			),
 			kpi(_("E-invoices accepted"), "check", ["Accepted", "Accepted with warnings"], GREEN),
 			kpi(_("Rejected or failed"), "alert", ["Rejected", "Failed"], RED),
@@ -318,6 +320,7 @@ def uae_vat(b) -> dict:
 				{"status": ["in", ["Received", "Needs Review", "Error"]]},
 				color=VIOLET,
 				now=True,
+				key="incoming_to_review",
 			),
 		],
 		"trend": b.trend(

@@ -23,6 +23,7 @@ from frappe.utils import (
 
 from cockpit.period import COMPARE, PERIODS, earlier, span, year_start
 from cockpit.shared import Shared
+from cockpit.targets import Targets
 
 ALL = "__all__"
 OWN_FIELDS = frozenset(("name", "owner", "creation", "modified", "modified_by", "docstatus"))
@@ -66,6 +67,7 @@ class Board:
 		self.currency = (chosen and chosen.currency) or frappe.db.get_default("currency") or ""
 		# one company on the whole site: nothing to choose, so documents without a company count as well
 		several = company and frappe.db.count("Company", {"is_group": 0}) > 1
+		self.all_companies = company == ALL
 		self.company = company if several and company != ALL else None
 		self.rates = chosen.rates if chosen and company == ALL else None
 
@@ -82,6 +84,7 @@ class Board:
 		# the financial year is no secret: who may not read the companies has the same one as the colleagues
 		whose = [company] if company and company != ALL else _every_company()
 		self.dates = span(self.choice, getdate(self.today), year_start(self.today, whose))
+		self.targets = Targets(self)
 		self.before = earlier(self.choice, self.compare, *self.dates)
 
 	@property
@@ -221,12 +224,16 @@ class Board:
 		good="",
 		compare=True,
 		now=False,
+		key="",
 	):
 		"""`spark`: a date field; draws the last six months of the same figure. `value`: a figure made elsewhere.
 
 		`date`: a date field; the figure follows the chosen period and is compared with the earlier dates, and `value`
 		may be a function of the dates. `good`: "up" or "down", when a rise is good or bad. `compare=False` where the
-		documents change with age: old quotations have had longer to be won. `now`: says that it is as of today."""
+		documents change with age: old quotations have had longer to be won. `now`: says that it is as of today.
+
+		`key`: names the figure, which can then have a target. The same key is the same figure on every dashboard; those
+		of another app start with the app's name."""
 		rest = filters or {}
 		if date:
 			filters = {**rest, date: self.period}
@@ -249,6 +256,9 @@ class Board:
 		}
 		if now:
 			out["now"] = True
+		if key:
+			out.update(figure=key, good=good)
+			out.update(self.targets.about(key, doctype, date, out["fmt"], agg))
 		if date and compare:
 			then = {**rest, date: between(*self.before)}
 			out.update(compared=True, good=good, before=None)

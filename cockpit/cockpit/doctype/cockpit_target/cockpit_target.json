@@ -1,0 +1,210 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2027-01-02 19:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "label",
+  "company",
+  "cb1",
+  "direction",
+  "amount",
+  "sb1",
+  "year_start",
+  "month_1",
+  "month_2",
+  "month_3",
+  "month_4",
+  "cb_5",
+  "month_5",
+  "month_6",
+  "month_7",
+  "month_8",
+  "cb_9",
+  "month_9",
+  "month_10",
+  "month_11",
+  "month_12",
+  "sb2",
+  "figure"
+ ],
+ "fields": [
+  {
+   "fieldname": "label",
+   "fieldtype": "Data",
+   "label": "Figure",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Data",
+   "label": "Company",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "direction",
+   "fieldtype": "Select",
+   "label": "Direction",
+   "options": "At least\nAt most",
+   "reqd": 1,
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "amount",
+   "fieldtype": "Float",
+   "label": "Amount",
+   "in_list_view": 1,
+   "read_only": 1,
+   "description": "The sum of the months, or one amount that holds until it is changed."
+  },
+  {
+   "fieldname": "sb1",
+   "fieldtype": "Section Break",
+   "label": "Months"
+  },
+  {
+   "fieldname": "year_start",
+   "fieldtype": "Date",
+   "label": "First Day of the Financial Year",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "month_1",
+   "fieldtype": "Float",
+   "label": "Month 1",
+   "read_only": 1,
+   "depends_on": "year_start"
+  },
+  {
+   "fieldname": "month_2",
+   "fieldtype": "Float",
+   "label": "Month 2",
+   "read_only": 1,
+   "depends_on": "year_start"
+  },
+  {
+   "fieldname": "month_3",
+   "fieldtype": "Float",
+   "label": "Month 3",
+   "read_only": 1,
+   "depends_on": "year_start"
+  },
+  {
+   "fieldname": "month_4",
+   "fieldtype": "Float",
+   "label": "Month 4",
+   "read_only": 1,
+   "depends_on": "year_start"
+  },
+  {
+   "fieldname": "cb_5",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "month_5",
+   "fieldtype": "Float",
+   "label": "Month 5",
+   "read_only": 1,
+   "depends_on": "year_start"
+  },
+  {
+   "fieldname": "month_6",
+   "fieldtype": "Float",
+   "label": "Month 6",
+   "read_only": 1,
+   "depends_on": "year_start"
+  },
+  {
+   "fieldname": "month_7",
+   "fieldtype": "Float",
+   "label": "Month 7",
+   "read_only": 1,
+   "depends_on": "year_start"
+  },
+  {
+   "fieldname": "month_8",
+   "fieldtype": "Float",
+   "label": "Month 8",
+   "read_only": 1,
+   "depends_on": "year_start"
+  },
+  {
+   "fieldname": "cb_9",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "month_9",
+   "fieldtype": "Float",
+   "label": "Month 9",
+   "read_only": 1,
+   "depends_on": "year_start"
+  },
+  {
+   "fieldname": "month_10",
+   "fieldtype": "Float",
+   "label": "Month 10",
+   "read_only": 1,
+   "depends_on": "year_start"
+  },
+  {
+   "fieldname": "month_11",
+   "fieldtype": "Float",
+   "label": "Month 11",
+   "read_only": 1,
+   "depends_on": "year_start"
+  },
+  {
+   "fieldname": "month_12",
+   "fieldtype": "Float",
+   "label": "Month 12",
+   "read_only": 1,
+   "depends_on": "year_start"
+  },
+  {
+   "fieldname": "sb2",
+   "fieldtype": "Section Break",
+   "label": "Details"
+  },
+  {
+   "fieldname": "figure",
+   "fieldtype": "Data",
+   "label": "Key",
+   "reqd": 1,
+   "read_only": 1,
+   "search_index": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2027-01-02 19:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Cockpit",
+ "name": "Cockpit Target",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "delete": 1,
+   "report": 1,
+   "role": "System Manager"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "label",
+ "track_changes": 1
+}
